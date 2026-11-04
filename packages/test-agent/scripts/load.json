@@ -1,0 +1,31 @@
+{
+  "capabilities": { "loadSession": true },
+  "onLoad": [
+    {
+      "type": "update",
+      "update": {
+        "sessionUpdate": "user_message_chunk",
+        "content": { "type": "text", "text": "earlier prompt" }
+      }
+    },
+    { "type": "text", "text": "earlier reply from the restored session" },
+    {
+      "type": "update",
+      "update": {
+        "sessionUpdate": "tool_call",
+        "toolCallId": "restored-1",
+        "title": "Read README.md",
+        "kind": "read",
+        "status": "completed"
+      }
+    }
+  ],
+  "turns": [
+    {
+      "steps": [
+        { "type": "text", "text": "Back after reload." },
+        { "type": "end", "stopReason": "end_turn" }
+      ]
+    }
+  ]
+}

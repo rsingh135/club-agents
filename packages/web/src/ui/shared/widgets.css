@@ -1,0 +1,108 @@
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.status__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 1px;
+  background: var(--text-muted);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+.status__dot--ok {
+  background: var(--ok);
+}
+.status__dot--busy {
+  background: var(--busy);
+}
+.status__dot--warn {
+  background: var(--warn);
+}
+.status__dot--danger {
+  background: var(--danger);
+}
+.status__dot--info {
+  background: var(--info);
+}
+.status__dot--muted {
+  background: var(--text-muted);
+  opacity: 0.6;
+}
+.status__dot.is-pulsing {
+  animation: status-pulse 1.2s steps(2, end) infinite;
+}
+@keyframes status-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+.status__label {
+  color: var(--text-muted);
+}
+
+.tool-chip {
+  color: var(--text);
+}
+.tool-chip__glyph {
+  width: 8px;
+  height: 8px;
+  border-radius: 1px;
+  background: var(--text-muted);
+}
+.tool-chip--read .tool-chip__glyph,
+.tool-chip--search .tool-chip__glyph {
+  background: var(--info);
+}
+.tool-chip--edit .tool-chip__glyph,
+.tool-chip--move .tool-chip__glyph {
+  background: var(--warn);
+}
+.tool-chip--delete .tool-chip__glyph {
+  background: var(--danger);
+}
+.tool-chip--execute .tool-chip__glyph {
+  background: var(--ok);
+}
+.tool-chip--think .tool-chip__glyph,
+.tool-chip--fetch .tool-chip__glyph {
+  background: var(--busy);
+}
+
+.usage {
+  width: 100%;
+  height: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 1px;
+  background: var(--bg);
+  overflow: hidden;
+}
+.usage--compact {
+  height: 4px;
+}
+.usage__fill {
+  height: 100%;
+  background: var(--ok);
+}
+.usage__fill--warn {
+  background: var(--warn);
+}
+.usage__fill--danger {
+  background: var(--danger);
+}
+
+.spinner {
+  display: inline-flex;
+}
+.spinner__box {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--accent);
+  animation: spin 0.8s steps(8) infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

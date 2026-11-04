@@ -1,0 +1,11 @@
+{
+  "turns": [
+    {
+      "steps": [
+        { "type": "text", "text": "About to crash..." },
+        { "type": "tool", "id": "boom", "title": "Segfault simulator", "kind": "execute" },
+        { "type": "crash", "exitCode": 3 }
+      ]
+    }
+  ]
+}

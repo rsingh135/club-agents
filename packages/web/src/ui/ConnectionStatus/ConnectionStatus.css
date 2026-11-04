@@ -1,0 +1,50 @@
+.conn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-muted);
+}
+.conn__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 1px;
+  background: var(--text-muted);
+}
+.conn--ok .conn__dot {
+  background: var(--ok);
+}
+.conn--info .conn__dot,
+.conn--warn .conn__dot {
+  animation: conn-blink 1s steps(2, end) infinite;
+}
+.conn--info .conn__dot {
+  background: var(--info);
+}
+.conn--warn .conn__dot {
+  background: var(--warn);
+}
+.conn--danger .conn__dot {
+  background: var(--danger);
+}
+.conn--busy .conn__dot {
+  background: var(--busy);
+}
+.conn__label {
+  white-space: nowrap;
+}
+.conn__detail {
+  max-width: 420px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+.conn__detail::before {
+  content: '— ';
+}
+@keyframes conn-blink {
+  50% {
+    opacity: 0.3;
+  }
+}

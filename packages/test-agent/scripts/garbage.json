@@ -1,0 +1,13 @@
+{
+  "turns": [
+    {
+      "steps": [
+        { "type": "text", "text": "before garbage" },
+        { "type": "garbage" },
+        { "type": "garbage", "line": "   \t<<<not json either>>>" },
+        { "type": "text", "text": "after garbage" },
+        { "type": "end", "stopReason": "end_turn" }
+      ]
+    }
+  ]
+}

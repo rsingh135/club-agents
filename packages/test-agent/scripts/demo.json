@@ -1,0 +1,92 @@
+{
+  "capabilities": { "loadSession": false },
+  "turns": [
+    {
+      "match": "^ping",
+      "steps": [
+        { "type": "text", "text": "PONG" },
+        { "type": "end", "stopReason": "end_turn" }
+      ]
+    },
+    {
+      "steps": [
+        { "type": "wait", "ms": 300 },
+        {
+          "type": "text",
+          "text": "Sure! Let me have a look at the codebase first.",
+          "chunkSize": 6,
+          "delayMs": 40
+        },
+        {
+          "type": "thought",
+          "text": "The user wants a greeting module. I should read the existing entry point.",
+          "chunkSize": 16,
+          "delayMs": 30
+        },
+        {
+          "type": "tool",
+          "id": "read-1",
+          "title": "Read src/index.ts",
+          "kind": "read",
+          "name": "read_file",
+          "rawInput": { "path": "src/index.ts" },
+          "locations": [{ "path": "src/index.ts" }],
+          "content": [{ "type": "text", "text": "export const hello = () => 'hello';\n" }],
+          "delayMs": 600
+        },
+        {
+          "type": "tool",
+          "id": "edit-1",
+          "title": "Edit src/index.ts",
+          "kind": "edit",
+          "name": "edit_file",
+          "permission": "ask",
+          "rawInput": { "path": "src/index.ts", "old": "'hello'", "new": "'hello, world'" },
+          "locations": [{ "path": "src/index.ts", "line": 1 }],
+          "content": [
+            {
+              "type": "diff",
+              "path": "src/index.ts",
+              "oldText": "export const hello = () => 'hello';\n",
+              "newText": "export const hello = () => 'hello, world';\n"
+            }
+          ],
+          "onAllow": [{ "type": "text", "text": "Thanks, applying the edit." }],
+          "onReject": [
+            { "type": "text", "text": "Understood, leaving the file untouched." },
+            { "type": "end", "stopReason": "end_turn" }
+          ],
+          "delayMs": 800
+        },
+        {
+          "type": "tool",
+          "id": "exec-1",
+          "title": "pnpm test",
+          "kind": "execute",
+          "name": "bash",
+          "rawInput": { "command": "pnpm test" },
+          "content": [{ "type": "text", "text": "✓ 12 tests passed\n" }],
+          "rawOutput": { "exitCode": 0 },
+          "delayMs": 1200
+        },
+        {
+          "type": "plan",
+          "entries": [
+            { "content": "Inspect entry point", "priority": "high", "status": "completed" },
+            { "content": "Update greeting", "priority": "high", "status": "completed" },
+            { "content": "Run tests", "priority": "medium", "status": "completed" },
+            { "content": "Write release notes", "priority": "low", "status": "pending" }
+          ]
+        },
+        { "type": "usage", "used": 48213, "size": 200000 },
+        {
+          "type": "text",
+          "text": "Done. The greeting now says hello, world and the tests pass.",
+          "chunkSize": 8,
+          "delayMs": 30
+        },
+        { "type": "end", "stopReason": "end_turn" }
+      ]
+    }
+  ]
+}

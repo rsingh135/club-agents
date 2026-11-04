@@ -1,0 +1,9 @@
+.world-canvas {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.world-canvas canvas {
+  display: block;
+  image-rendering: pixelated;
+}
