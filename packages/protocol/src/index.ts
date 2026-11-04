@@ -1,16 +1,20 @@
 /**
  * @club-agents/protocol
  *
- * Shared, dependency-free (zod + ulid only) contract between the hub and the
- * browser: domain schemas, HubEvent / HubCommand / frame schemas, and the pure
- * `reduce(world, event)` reducer. See docs/PLAN.md "Domain model" and
- * "Wire protocol".
- *
- * Scaffold placeholder: the protocol agent replaces this file.
+ * Shared, dependency-light (zod + ulid only) contract between the hub and the
+ * browser: domain schemas, HubEvent / HubCommand / frame schemas, the pure
+ * `reduce(world, event)` reducer and the derived selectors. See docs/PLAN.md
+ * "Domain model" and "Wire protocol", and this package's README for the event
+ * taxonomy.
  */
-
-/** Bumped whenever the hub <-> browser wire protocol changes incompatibly. */
-export const PROTOCOL_VERSION = 1 as const;
-
-/** Version of the persisted `World` shape; used by `schemas/upcast.ts`. */
-export const WORLD_SCHEMA_VERSION = 1 as const;
+export * from './ids.js';
+export * from './limits.js';
+export * from './world.js';
+export * from './selectors.js';
+export * from './schemas/world.js';
+export * from './schemas/events.js';
+export * from './schemas/commands.js';
+export * from './schemas/frames.js';
+export * from './schemas/upcast.js';
+export * from './reducer/reduce.js';
+export * from './reducer/transitions.js';

@@ -1,0 +1,540 @@
+{
+  "events": [
+    {
+      "seq": 1,
+      "ts": 1760000000000,
+      "type": "hub.started",
+      "payload": {
+        "hubId": "hub-golden",
+        "protocolVersion": 1
+      }
+    },
+    {
+      "seq": 2,
+      "ts": 1760000000010,
+      "type": "kinds.replaced",
+      "payload": {
+        "kinds": [
+          {
+            "id": "test-agent",
+            "name": "Test agent",
+            "version": "0.0.0",
+            "source": "builtin",
+            "launch": {
+              "type": "command",
+              "cmd": "node",
+              "args": ["test-agent"]
+            },
+            "installed": true
+          }
+        ]
+      }
+    },
+    {
+      "seq": 3,
+      "ts": 1760000000020,
+      "type": "agent.spawned",
+      "agentId": "ag_00000000000000000000000001",
+      "causationId": "cmd-spawn-1",
+      "payload": {
+        "kindId": "test-agent",
+        "adapter": "acp",
+        "displayName": "Pingu",
+        "appearance": {
+          "color": 3368601,
+          "seed": 11
+        },
+        "cwd": "/work",
+        "pid": 501
+      }
+    },
+    {
+      "seq": 4,
+      "ts": 1760000000030,
+      "type": "agent.ready",
+      "agentId": "ag_00000000000000000000000001",
+      "payload": {
+        "sessionId": "sess-golden",
+        "caps": {
+          "prompt": true,
+          "cancel": true,
+          "setMode": true,
+          "loadSession": true,
+          "resume": false
+        },
+        "modes": {
+          "currentModeId": "ask",
+          "availableModes": [
+            {
+              "id": "ask",
+              "name": "Ask before edits"
+            },
+            {
+              "id": "code",
+              "name": "Code"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "seq": 5,
+      "ts": 1760000000040,
+      "type": "turn.queued",
+      "agentId": "ag_00000000000000000000000001",
+      "causationId": "cmd-prompt-1",
+      "payload": {
+        "turnId": "tn_00000000000000000000000001",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "create hello.txt containing hi"
+          }
+        ]
+      }
+    },
+    {
+      "seq": 6,
+      "ts": 1760000000041,
+      "type": "turn.started",
+      "agentId": "ag_00000000000000000000000001",
+      "payload": {
+        "turnId": "tn_00000000000000000000000001"
+      }
+    },
+    {
+      "seq": 7,
+      "ts": 1760000000042,
+      "type": "message.appended",
+      "agentId": "ag_00000000000000000000000001",
+      "payload": {
+        "messageId": "msg_0000000000000000000000000A",
+        "turnId": "tn_00000000000000000000000001",
+        "role": "user",
+        "text": "create hello.txt containing hi"
+      }
+    },
+    {
+      "seq": 8,
+      "ts": 1760000000043,
+      "type": "message.completed",
+      "agentId": "ag_00000000000000000000000001",
+      "payload": {
+        "messageId": "msg_0000000000000000000000000A"
+      }
+    },
+    {
+      "seq": 9,
+      "ts": 1760000000100,
+      "type": "message.appended",
+      "agentId": "ag_00000000000000000000000001",
+      "payload": {
+        "messageId": "msg_0000000000000000000000000B",
+        "turnId": "tn_00000000000000000000000001",
+        "role": "thought",
+        "text": "The user wants a file."
+      }
+    },
+    {
+      "seq": 10,
+      "ts": 1760000000150,
+      "type": "message.appended",
+      "agentId": "ag_00000000000000000000000001",
+      "payload": {
+        "messageId": "msg_0000000000000000000000000C",
+        "turnId": "tn_00000000000000000000000001",
+        "role": "agent",
+        "text": "I'll create "
+      }
+    },
+    {
+      "seq": 11,
+      "ts": 1760000000200,
+      "type": "message.appended",
+      "agentId": "ag_00000000000000000000000001",
+      "payload": {
+        "messageId": "msg_0000000000000000000000000C",
+        "turnId": "tn_00000000000000000000000001",
+        "role": "agent",
+        "text": "hello.txt now."
+      }
+    },
+    {
+      "seq": 12,
+      "ts": 1760000000250,
+      "type": "toolCall.upserted",
+      "agentId": "ag_00000000000000000000000001",
+      "payload": {
+        "toolCallId": "ag_00000000000000000000000001:call_1",
+        "turnId": "tn_00000000000000000000000001",
+        "acpId": "call_1",
+        "title": "Write hello.txt",
+        "name": "write_file",
+        "kind": "edit",
+        "status": "pending",
+        "locations": [
+          {
+            "path": "/work/hello.txt"
+          }
+        ],
+        "content": [],
+        "rawInput": {
+          "path": "/work/hello.txt",
+          "content": "hi"
+        },
+        "truncated": {
+          "rawInput": false,
+          "rawOutput": false
+        }
+      }
+    },
+    {
+      "seq": 13,
+      "ts": 1760000000260,
+      "type": "permission.requested",
+      "agentId": "ag_00000000000000000000000001",
+      "payload": {
+        "permissionId": "pm_00000000000000000000000001",
+        "toolCallId": "ag_00000000000000000000000001:call_1",
+        "turnId": "tn_00000000000000000000000001",
+        "options": [
+          {
+            "optionId": "allow",
+            "name": "Allow",
+            "kind": "allow_once"
+          },
+          {
+            "optionId": "allow_always",
+            "name": "Always allow",
+            "kind": "allow_always"
+          },
+          {
+            "optionId": "reject",
+            "name": "Reject",
+            "kind": "reject_once"
+          }
+        ]
+      }
+    },
+    {
+      "seq": 14,
+      "ts": 1760000002000,
+      "type": "permission.resolved",
+      "agentId": "ag_00000000000000000000000001",
+      "causationId": "cmd-perm-1",
+      "payload": {
+        "permissionId": "pm_00000000000000000000000001",
+        "decision": {
+          "type": "selected",
+          "optionId": "allow"
+        }
+      }
+    },
+    {
+      "seq": 15,
+      "ts": 1760000002100,
+      "type": "toolCall.updated",
+      "agentId": "ag_00000000000000000000000001",
+      "payload": {
+        "toolCallId": "ag_00000000000000000000000001:call_1",
+        "patch": {
+          "status": "completed",
+          "content": [
+            {
+              "type": "diff",
+              "path": "/work/hello.txt",
+              "oldText": null,
+              "newText": "hi"
+            }
+          ],
+          "rawOutput": {
+            "ok": true
+          }
+        }
+      }
+    },
+    {
+      "seq": 16,
+      "ts": 1760000002150,
+      "type": "message.completed",
+      "agentId": "ag_00000000000000000000000001",
+      "payload": {
+        "messageId": "msg_0000000000000000000000000B"
+      }
+    },
+    {
+      "seq": 17,
+      "ts": 1760000002200,
+      "type": "agent.planReplaced",
+      "agentId": "ag_00000000000000000000000001",
+      "payload": {
+        "entries": [
+          {
+            "content": "Create hello.txt",
+            "priority": "high",
+            "status": "completed"
+          }
+        ]
+      }
+    },
+    {
+      "seq": 18,
+      "ts": 1760000002250,
+      "type": "agent.usageUpdated",
+      "agentId": "ag_00000000000000000000000001",
+      "payload": {
+        "used": 12000,
+        "size": 200000,
+        "cost": {
+          "amount": 0.01,
+          "currency": "USD"
+        }
+      }
+    },
+    {
+      "seq": 19,
+      "ts": 1760000002300,
+      "type": "turn.ended",
+      "agentId": "ag_00000000000000000000000001",
+      "payload": {
+        "turnId": "tn_00000000000000000000000001",
+        "stopReason": "end_turn"
+      }
+    },
+    {
+      "seq": 20,
+      "ts": 1760000002400,
+      "type": "agent.infoUpdated",
+      "agentId": "ag_00000000000000000000000001",
+      "payload": {
+        "title": "Create hello.txt"
+      }
+    },
+    {
+      "seq": 21,
+      "ts": 1760000005000,
+      "type": "agent.stopRequested",
+      "agentId": "ag_00000000000000000000000001",
+      "causationId": "cmd-stop-1",
+      "payload": {}
+    },
+    {
+      "seq": 22,
+      "ts": 1760000005200,
+      "type": "agent.exited",
+      "agentId": "ag_00000000000000000000000001",
+      "payload": {
+        "exitCode": 0,
+        "signal": null,
+        "intended": true
+      }
+    },
+    {
+      "seq": 23,
+      "ts": 1760000005300,
+      "type": "hub.stopping",
+      "payload": {
+        "reason": "shutdown"
+      }
+    }
+  ],
+  "world": {
+    "schemaVersion": 1,
+    "seq": 23,
+    "kinds": {
+      "test-agent": {
+        "id": "test-agent",
+        "name": "Test agent",
+        "version": "0.0.0",
+        "source": "builtin",
+        "launch": {
+          "type": "command",
+          "cmd": "node",
+          "args": ["test-agent"]
+        },
+        "installed": true
+      }
+    },
+    "agents": {
+      "ag_00000000000000000000000001": {
+        "id": "ag_00000000000000000000000001",
+        "kindId": "test-agent",
+        "adapter": "acp",
+        "displayName": "Pingu",
+        "appearance": {
+          "color": 3368601,
+          "seed": 11
+        },
+        "cwd": "/work",
+        "sessionId": "sess-golden",
+        "status": "stopped",
+        "statusSince": 1760000005200,
+        "currentTurnId": null,
+        "queuedPrompts": [],
+        "caps": {
+          "prompt": true,
+          "cancel": true,
+          "setMode": true,
+          "loadSession": true,
+          "resume": false
+        },
+        "commands": [],
+        "configOptions": [],
+        "plan": [
+          {
+            "content": "Create hello.txt",
+            "priority": "high",
+            "status": "completed"
+          }
+        ],
+        "compacting": false,
+        "turnIds": ["tn_00000000000000000000000001"],
+        "messageIds": [
+          "msg_0000000000000000000000000A",
+          "msg_0000000000000000000000000B",
+          "msg_0000000000000000000000000C"
+        ],
+        "toolCallIds": ["ag_00000000000000000000000001:call_1"],
+        "restartCount": 0,
+        "modes": {
+          "currentModeId": "ask",
+          "availableModes": [
+            {
+              "id": "ask",
+              "name": "Ask before edits"
+            },
+            {
+              "id": "code",
+              "name": "Code"
+            }
+          ]
+        },
+        "usage": {
+          "used": 12000,
+          "size": 200000,
+          "cost": {
+            "amount": 0.01,
+            "currency": "USD"
+          }
+        },
+        "title": "Create hello.txt"
+      }
+    },
+    "turns": {
+      "tn_00000000000000000000000001": {
+        "id": "tn_00000000000000000000000001",
+        "agentId": "ag_00000000000000000000000001",
+        "queuedAt": 1760000000040,
+        "startedAt": 1760000000041,
+        "endedAt": 1760000002300,
+        "stopReason": "end_turn"
+      }
+    },
+    "messages": {
+      "msg_0000000000000000000000000A": {
+        "id": "msg_0000000000000000000000000A",
+        "agentId": "ag_00000000000000000000000001",
+        "turnId": "tn_00000000000000000000000001",
+        "role": "user",
+        "text": "create hello.txt containing hi",
+        "blocks": [],
+        "complete": true,
+        "completedAt": 1760000000043,
+        "truncated": false
+      },
+      "msg_0000000000000000000000000B": {
+        "id": "msg_0000000000000000000000000B",
+        "agentId": "ag_00000000000000000000000001",
+        "turnId": "tn_00000000000000000000000001",
+        "role": "thought",
+        "text": "The user wants a file.",
+        "blocks": [],
+        "complete": true,
+        "completedAt": 1760000002150,
+        "truncated": false
+      },
+      "msg_0000000000000000000000000C": {
+        "id": "msg_0000000000000000000000000C",
+        "agentId": "ag_00000000000000000000000001",
+        "turnId": "tn_00000000000000000000000001",
+        "role": "agent",
+        "text": "I'll create hello.txt now.",
+        "blocks": [],
+        "complete": true,
+        "completedAt": 1760000002300,
+        "truncated": false
+      }
+    },
+    "toolCalls": {
+      "ag_00000000000000000000000001:call_1": {
+        "turnId": "tn_00000000000000000000000001",
+        "acpId": "call_1",
+        "title": "Write hello.txt",
+        "name": "write_file",
+        "kind": "edit",
+        "status": "completed",
+        "locations": [
+          {
+            "path": "/work/hello.txt"
+          }
+        ],
+        "content": [
+          {
+            "type": "diff",
+            "path": "/work/hello.txt",
+            "oldText": null,
+            "newText": "hi"
+          }
+        ],
+        "rawInput": {
+          "path": "/work/hello.txt",
+          "content": "hi"
+        },
+        "truncated": {
+          "rawInput": false,
+          "rawOutput": false
+        },
+        "id": "ag_00000000000000000000000001:call_1",
+        "agentId": "ag_00000000000000000000000001",
+        "permissionId": "pm_00000000000000000000000001",
+        "createdAt": 1760000000250,
+        "updatedAt": 1760000002100,
+        "rawOutput": {
+          "ok": true
+        }
+      }
+    },
+    "permissions": {
+      "pm_00000000000000000000000001": {
+        "id": "pm_00000000000000000000000001",
+        "agentId": "ag_00000000000000000000000001",
+        "toolCallId": "ag_00000000000000000000000001:call_1",
+        "turnId": "tn_00000000000000000000000001",
+        "options": [
+          {
+            "optionId": "allow",
+            "name": "Allow",
+            "kind": "allow_once"
+          },
+          {
+            "optionId": "allow_always",
+            "name": "Always allow",
+            "kind": "allow_always"
+          },
+          {
+            "optionId": "reject",
+            "name": "Reject",
+            "kind": "reject_once"
+          }
+        ],
+        "state": "resolved",
+        "decision": {
+          "type": "selected",
+          "optionId": "allow"
+        },
+        "requestedAt": 1760000000260,
+        "resolvedAt": 1760000002000
+      }
+    }
+  }
+}
