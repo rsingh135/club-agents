@@ -1,0 +1,39 @@
+{
+  "name": "@club-agents/test-agent",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Scripted fake ACP agent over stdio. Drives hub integration tests and the no-API-key demo mode.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "club-agents-test-agent": "./dist/bin.js"
+  },
+  "exports": {
+    ".": {
+      "@club-agents/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./bin": "./dist/bin.js",
+    "./scripts/*": "./scripts/*"
+  },
+  "files": [
+    "dist",
+    "scripts"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint . --max-warnings 0",
+    "lint:fix": "eslint . --fix",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "2.4.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6"
+  }
+}

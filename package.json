@@ -1,0 +1,44 @@
+{
+  "name": "club-agents-monorepo",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "A Club Penguin-style 2D world where every penguin is an AI coding agent (ACP).",
+  "license": "MIT",
+  "author": "Ranveer Singh",
+  "packageManager": "pnpm@12.4.2",
+  "engines": {
+    "node": ">=26",
+    "pnpm": ">=12"
+  },
+  "scripts": {
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm -r lint && eslint --max-warnings 0 vite.shared.ts",
+    "lint:fix": "pnpm -r lint:fix && eslint --fix vite.shared.ts",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "pnpm -r test",
+    "test:contract": "pnpm --filter @club-agents/hub test:contract",
+    "e2e": "pnpm --filter @club-agents/web e2e",
+    "depcruise": "depcruise --config .dependency-cruiser.cjs packages/*/src",
+    "dev": "pnpm -r --parallel dev"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.64.1",
+    "@types/node": "26.6.6",
+    "dependency-cruiser": "18.7.2",
+    "eslint": "10.14.0",
+    "eslint-import-resolver-typescript": "4.4.5",
+    "eslint-plugin-boundaries": "7.4.1",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "fast-check": "4.10.2",
+    "prettier": "3.9.10",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.72.1",
+    "vite": "8.3.5",
+    "vitest": "5.1.0"
+  }
+}
