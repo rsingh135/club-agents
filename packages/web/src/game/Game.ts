@@ -3,10 +3,6 @@ import { Application, type Container } from 'pixi.js';
 // `new Function` shader/uniform codegen for eval-free equivalents.
 import 'pixi.js/unsafe-eval';
 
-import { ProceduralSkinProvider } from '../assets/skins/ProceduralSkinProvider.js';
-import { SheetSkinProvider } from '../assets/skins/SheetSkinProvider.js';
-import { composeSkinProviders, type SkinProvider } from '../assets/skins/SkinProvider.js';
-
 import type { AgentFacts, CreateGame, GameApi, GameBridge, GameSettings } from './bridge.js';
 import { attachInput } from './input/Pointer.js';
 import { mountGuarded, throwIfCancelled } from './mountGuard.js';
@@ -18,6 +14,7 @@ import { createBackground, createZoneSigns, PALETTE } from './scene/Background.j
 import { Camera } from './scene/Camera.js';
 import { FxLayer } from './scene/Fx.js';
 import { createLayers, type Layers } from './scene/Layers.js';
+import { PENGUIN_HEIGHT, PENGUIN_WIDTH } from './scene/penguin/dims.js';
 import { PenguinView } from './scene/PenguinView.js';
 import { createBoatGraphics, createPropViews } from './scene/PropView.js';
 import { dist, type Point } from './sim/geometry.js';
@@ -43,8 +40,6 @@ const PLAYER_POS_HZ = 10;
 const MAX_FRAME_MS = 1000;
 const SUBSTEP_MS = 50;
 const GHOST_ALPHA = 0.45;
-const FRAME_W = 32;
-const FRAME_H = 40;
 
 interface AgentRuntime {
   view: PenguinView;
@@ -80,7 +75,6 @@ class Game implements GameApi {
     private readonly host: HTMLElement,
     private readonly bridge: GameBridge,
     private readonly map: MapData,
-    private readonly skins: SkinProvider,
     seed: number,
   ) {
     this.rng = createRng(seed);
@@ -104,7 +98,7 @@ class Game implements GameApi {
       color: PLAYER_COLOR,
     });
     this.sim = { now: 0, entities: new Map(), player, departed: new Set(), fx: [] };
-    this.playerView = new PenguinView(skins.getSkin('player', 0), PLAYER_COLOR, PLAYER_ID);
+    this.playerView = new PenguinView(PLAYER_COLOR, PLAYER_ID);
     this.layers.entities.addChild(this.playerView.container);
 
     this.camera = new Camera(map.width, map.height, map.spawn);
@@ -246,6 +240,7 @@ class Game implements GameApi {
 
   private render(deltaMS: number): void {
     const sim = this.sim;
+    const frameMs = Math.min(deltaMS, MAX_FRAME_MS);
     for (const [id, e] of sim.entities) {
       if (e.removed) {
         this.removeEntity(id);
@@ -253,7 +248,7 @@ class Game implements GameApi {
       }
       const rt = this.runtimes.get(id);
       if (!rt) continue;
-      rt.view.sync(e, this.selectedId === id);
+      rt.view.sync(e, this.selectedId === id, frameMs);
       if (e.ride && rt.boat) {
         rt.boat.visible = true;
         rt.boat.position.set(Math.round(e.x), Math.round(e.y + 6));
@@ -262,7 +257,7 @@ class Game implements GameApi {
         rt.boat.visible = false;
       }
     }
-    this.playerView.sync(sim.player, false);
+    this.playerView.sync(sim.player, false, frameMs);
     this.fx.update(Math.min(deltaMS, MAX_FRAME_MS));
 
     const focus = this.focusId !== null ? sim.entities.get(this.focusId) : undefined;
@@ -337,7 +332,7 @@ class Game implements GameApi {
       e.facing = 'left';
     }
     this.sim.entities.set(f.id, e);
-    const view = new PenguinView(this.skins.getSkin(f.kindId, f.seed), f.color, f.id);
+    const view = new PenguinView(f.color, f.id);
     this.layers.entities.addChild(view.container);
     const boat = createBoatGraphics();
     boat.visible = false;
@@ -541,7 +536,8 @@ class Game implements GameApi {
     let hit: Entity | null = null;
     for (const e of this.sim.entities.values()) {
       if (e.removed) continue;
-      const inside = Math.abs(w.x - e.x) <= FRAME_W / 2 && w.y <= e.y && w.y >= e.y - FRAME_H;
+      const inside =
+        Math.abs(w.x - e.x) <= PENGUIN_WIDTH / 2 && w.y <= e.y + 4 && w.y >= e.y - PENGUIN_HEIGHT;
       if (inside && (!hit || e.y > hit.y)) hit = e;
     }
     return hit?.id ?? null;
@@ -650,17 +646,6 @@ class Game implements GameApi {
   }
 }
 
-const loadSkins = async (): Promise<SkinProvider> => {
-  const procedural = new ProceduralSkinProvider();
-  try {
-    const sheet = await SheetSkinProvider.load();
-    return composeSkinProviders([sheet, procedural]);
-  } catch (err) {
-    console.warn('[skins] sheet provider failed, using procedural penguins', err);
-    return procedural;
-  }
-};
-
 /** Zone signs are Pixi Text: the web font must be ready before they rasterise. */
 const loadWorldFont = async (): Promise<void> => {
   try {
@@ -701,9 +686,9 @@ export const createGame: CreateGame = async (host, bridge, opts = {}) => {
     app.canvas.style.userSelect = 'none';
     host.appendChild(app.canvas);
 
-    const [skins] = await Promise.all([loadSkins(), loadWorldFont()]);
+    await loadWorldFont();
     throwIfCancelled(opts.signal);
-    return new Game(app, host, bridge, ISLAND, skins, seed);
+    return new Game(app, host, bridge, ISLAND, seed);
   });
 
   if (opts.fast) app.ticker.speed = 10;

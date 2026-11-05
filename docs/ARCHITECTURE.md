@@ -150,8 +150,9 @@ One island map (`game/maps/island.ts`, 2400×1400) with eight zones (`dock`, `pl
 `workshop`, `boiler_room`, `lookout`, `lighthouse`, `gate`), walkable polygons baked onto a 16 px
 grid → A\* + string pulling (`game/sim/pathfinding/`). `game/sim/semantics.ts` maps agent facts to
 an intent (zone, animation, emote) and `Scheduler.ts` applies the 4 s dominance / 3 s dwell
-hysteresis. Sprites follow the animation contract in `assets/skins/contract.ts`; a procedural skin
-is the fallback. HUD: `ChatPanel`, `PermissionCard`/`PermissionStack`, `SpawnDialog`, `Roster`,
+hysteresis. Penguins are a vector rig (`game/scene/penguin/rig.ts`) tinted with the agent colour
+and posed per animation (`game/sim/anims.ts`) in `PenguinView`; world art is vector Graphics in
+`game/scene/art/`. HUD: `ChatPanel`, `PermissionCard`/`PermissionStack`, `SpawnDialog`, `Roster`,
 `Inspector`, `ConnectionStatus`, `Toasts`; `ui/WorldCanvas.tsx` is the only React component that
 touches the game.
 

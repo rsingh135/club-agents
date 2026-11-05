@@ -1,4 +1,4 @@
-import type { AnimName } from '../../assets/skins/contract.js';
+import type { AnimName } from './anims.js';
 import type { AgentFacts, ToolKind } from '../bridge.js';
 import type { ZoneId } from '../maps/types.js';
 

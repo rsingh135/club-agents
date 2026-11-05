@@ -142,8 +142,8 @@ Zones are data plus one pure mapping; the renderer and nav grid pick them up aut
 3. **Semantics.** Route penguins there in `deriveIntent` (`packages/web/src/game/sim/semantics.ts`)
    with `workIntent(zoneId, anim, emote)` keyed on the dominant `ToolKind` or agent status. A new
    cue needs an `EmoteKind` plus a glyph in `EMOTE_GLYPH` (`game/overlay/BubbleOverlay.ts`); a new
-   animation needs a name in `assets/skins/contract.ts` and frames in the sprite sheet
-   (`pnpm --filter @club-agents/web sprites:build`).
+   animation needs a name in `game/sim/anims.ts` and a pose in `PenguinView.pose`
+   (`game/scene/PenguinView.ts`).
 4. **Tests.** Extend `semantics.test.ts` (facts → intent) and, if the hysteresis matters,
    `Scheduler.test.ts` (fake clock). Update the zone table in `docs/PLAN.md` only if the product
    behaviour changed.

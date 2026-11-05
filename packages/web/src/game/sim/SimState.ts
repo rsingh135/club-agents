@@ -1,4 +1,4 @@
-import type { AnimName } from '../../assets/skins/contract.js';
+import type { AnimName } from './anims.js';
 import type { ZoneId } from '../maps/types.js';
 
 import type { Point } from './geometry.js';

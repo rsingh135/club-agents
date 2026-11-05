@@ -1,3 +1,4 @@
+import { PENGUIN_HEIGHT } from '../scene/penguin/dims.js';
 import type { Point } from '../sim/geometry.js';
 import type { EmoteKind } from '../sim/semantics.js';
 
@@ -137,7 +138,7 @@ export class BubbleOverlay {
       n.root.style.display = '';
       n.root.style.transform = `translate(${snap(feet.x)}px, ${snap(feet.y)}px)`;
       n.root.style.opacity = item.alpha < 1 ? String(Math.max(0.35, item.alpha)) : '';
-      const head = -40 * zoom;
+      const head = -(PENGUIN_HEIGHT + 2) * zoom;
       this.update(n, item, head);
     }
     for (const [id, n] of this.nodes) {
@@ -248,7 +249,7 @@ export class BubbleOverlay {
       n.plan.textContent = planText;
     }
     if (planText !== '')
-      n.plan.style.transform = `translate(${16 * Math.max(1, head / -40)}px, ${head + 18}px)`;
+      n.plan.style.transform = `translate(${16 * Math.max(1, head / -(PENGUIN_HEIGHT + 2))}px, ${head + 18}px)`;
 
     if (L.alert !== item.alert) {
       L.alert = item.alert;
@@ -257,7 +258,7 @@ export class BubbleOverlay {
 
     let stackY = head - 6;
     if (item.alert) {
-      n.alert.style.left = `${14 * Math.max(1, head / -40)}px`;
+      n.alert.style.left = `${14 * Math.max(1, head / -(PENGUIN_HEIGHT + 2))}px`;
       n.alert.style.top = `${Math.round(head - 10)}px`;
       // The marker (18px + 3px ring) sits above the head; emotes/bubbles stack above it.
       stackY = head - 10 - ALERT_STACK_PX;

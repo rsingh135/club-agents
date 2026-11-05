@@ -29,7 +29,7 @@ Repo is empty (one initial commit). Branch `rsingh135/merfolk`. Name chosen: **c
 
 ### 5. Frontend = Vite + React 19 + PixiJS 8 world viewport
 - React owns HUD (chat, permission cards, spawn dialog, roster); Pixi renders world via one imperative `Game` class mounted from a single React component. No `@pixi/react` (declarative tree buys nothing for a per-frame sim), no Phaser 4 (own loop/input duplicates store). Details in web section below.
-- Art: original hand-made pixel sprites (no Disney assets) behind a `SkinProvider` contract; procedural fallback so unknown kinds still render.
+- Art: original cartoon-vector art drawn in Pixi Graphics (no Disney assets): a tinted penguin rig posed per animation, buildings and props as front elevations. (Superseded the v1 pixel sprite sheets.)
 
 ### 6. Tooling
 - pnpm workspaces, TS strict ESM, ESLint (typescript-eslint strict-type-checked) + Prettier, vitest, Playwright, GitHub Actions CI. Changesets optional later.
@@ -166,7 +166,7 @@ Anti-noise: zone changes need dominant tool kind over last 4s AND ≥3s dwell (p
 - Input: tap ground → walk player; tap penguin → select; double-tap → chat; `E`/Enter → interact; WASD moves player; wheel zooms.
 - React bridge: `WorldCanvas.tsx` only; `Game.create(host, store)` async with `cancelled` guard + idempotent `destroy()`. Game → store only `ui.select`, `ui.setPlayerPos` (10Hz).
 
-### Art (user choice: hand-made pixel sprites)
+### Art (v1: hand-made pixel sprites; since replaced by the vector rig, see top)
 `SkinProvider` interface: `getSheet(kindId, seed) → Spritesheet` validated against `ANIMS`. Primary: `SheetSkinProvider` loading Aseprite/TexturePacker JSON via Pixi `Assets` bundle `skins` (one base penguin sheet, per-agent body color via tint or palette variants, kind badge separate). Fallback: `ProceduralSkinProvider` (canvas-drawn) for kinds without a sheet so nothing breaks. Background/props start as flat SVG island → texture; zone/walkable polygons live in data, so art swaps never break navigation. Author sprites at 32×40, 4 walk frames. All original; no Disney assets.
 
 ### HUD (React DOM, CSS grid over canvas)
