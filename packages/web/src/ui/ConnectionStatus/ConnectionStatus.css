@@ -1,15 +1,21 @@
 .conn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   min-width: 0;
-  color: var(--text-muted);
+  height: 26px;
+  padding: 0 12px 0 9px;
+  border-radius: 999px;
+  background: rgba(4, 30, 64, 0.35);
+  color: #ffffff;
+  font-weight: 500;
 }
 .conn__dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 1px;
-  background: var(--text-muted);
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid #ffffff;
+  border-radius: 50%;
+  background: #9fb4cc;
 }
 .conn--ok .conn__dot {
   background: var(--ok);
@@ -38,7 +44,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--text-muted);
+  color: #cfe5fb;
 }
 .conn__detail::before {
   content: '— ';

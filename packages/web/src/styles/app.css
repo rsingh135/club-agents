@@ -1,13 +1,17 @@
-/* HUD shell: CSS grid over the world canvas. */
+/* HUD shell: a deep-blue game frame holding rounded ice panels around the world window. */
 .hud {
   display: grid;
   height: 100dvh;
+  gap: 10px;
+  padding: 0 10px 10px;
   grid-template-rows: var(--top-h) minmax(0, 1fr);
-  grid-template-columns: 280px minmax(0, 1fr) 420px;
+  grid-template-columns: 270px minmax(0, 1fr) 400px;
   grid-template-areas:
     'top top top'
     'roster world side';
-  background: var(--bg);
+  background:
+    radial-gradient(circle at 20% 0%, rgba(255, 255, 255, 0.12), transparent 45%),
+    radial-gradient(circle at 85% 100%, rgba(0, 0, 0, 0.18), transparent 50%), var(--frame);
   color: var(--text);
 }
 
@@ -16,34 +20,62 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--border);
-  background: var(--panel);
+  padding: 0 4px;
+  color: #ffffff;
 }
 .hud__brand {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  font-size: 24px;
   font-weight: 700;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
+  color: #ffffff;
+  text-shadow:
+    0 2px 0 var(--frame-dark),
+    0 0 1px var(--frame-dark);
+  -webkit-text-stroke: 1px var(--frame-dark);
+  paint-order: stroke fill;
 }
+/* Tiny penguin head: navy cap, white face, orange beak. */
 .hud__brand-mark {
-  width: 14px;
-  height: 14px;
-  background: var(--accent);
-  border-radius: 2px;
-  box-shadow: 3px 3px 0 var(--border-strong);
+  position: relative;
+  width: 26px;
+  height: 26px;
+  border: 2px solid var(--frame-dark);
+  border-radius: 50% 50% 46% 46%;
+  background: radial-gradient(ellipse 34% 30% at 50% 66%, #ffffff 92%, transparent 100%), #1b1b3a;
+  box-shadow: 0 2px 0 var(--frame-dark);
+}
+.hud__brand-mark::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 52%;
+  width: 8px;
+  height: 5px;
+  margin-left: -4px;
+  border-radius: 50%;
+  background: #f9a51c;
 }
 .hud__spacer {
   flex: 1;
 }
 
+.hud__roster,
+.hud__side {
+  min-height: 0;
+  border: 3px solid var(--frame-dark);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(var(--panel), var(--panel-2));
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.8),
+    0 4px 0 rgba(4, 30, 64, 0.45);
+  overflow: hidden;
+}
+
 .hud__roster {
   grid-area: roster;
-  min-height: 0;
-  border-right: 1px solid var(--border);
-  background: var(--panel);
-  overflow: hidden;
 }
 
 .hud__world {
@@ -52,16 +84,16 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: #0a0f14;
+  border: 3px solid var(--frame-dark);
+  border-radius: var(--radius-lg);
+  background: #2a86d0;
+  box-shadow: 0 4px 0 rgba(4, 30, 64, 0.45);
 }
 
 .hud__side {
   grid-area: side;
-  min-height: 0;
   display: flex;
   flex-direction: column;
-  border-left: 1px solid var(--border);
-  background: var(--panel);
 }
 
 .hud__overlay-bottom {
@@ -102,15 +134,15 @@
   height: 18px;
   padding: 0 5px;
   border-radius: 9px;
-  background: var(--warn);
-  color: #1a1200;
-  font-size: 11px;
+  background: var(--danger);
+  color: #ffffff;
+  font-size: 12px;
   font-weight: 700;
 }
 
 @media (max-width: 1200px) {
   .hud {
-    grid-template-columns: 240px minmax(0, 1fr) 360px;
+    grid-template-columns: 230px minmax(0, 1fr) 350px;
   }
 }
 @media (max-width: 900px) {
@@ -124,9 +156,5 @@
   }
   .hud__roster {
     display: none;
-  }
-  .hud__side {
-    border-left: 0;
-    border-top: 1px solid var(--border);
   }
 }
