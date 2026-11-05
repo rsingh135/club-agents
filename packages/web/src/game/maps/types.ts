@@ -29,16 +29,15 @@ export interface Zone {
 }
 
 export type PropKind =
-  | 'bookshelf'
-  | 'stool'
-  | 'workbench'
-  | 'anvil'
-  | 'terminal'
-  | 'pipe'
-  | 'bench'
-  | 'telescope'
+  | 'library'
+  | 'workshop'
+  | 'boiler_house'
+  | 'lookout_tower'
   | 'lighthouse'
+  | 'telescope'
+  | 'bench'
   | 'gate_post'
+  | 'gate_arch'
   | 'tree'
   | 'rock'
   | 'snowman'
@@ -54,6 +53,8 @@ export interface PropDef {
   /** Blocking props are baked into the nav grid as holes. */
   blocks: boolean;
   text?: string;
+  /** Art scale for props whose drawing rises above the footprint (trees). */
+  scale?: number;
 }
 
 export interface MapData {

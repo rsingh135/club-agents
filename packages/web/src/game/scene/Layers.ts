@@ -9,6 +9,8 @@ export interface Layers {
   background: Container;
   props: Container;
   entities: Container;
+  /** Zone signs: above entities so facade plaques are never covered. */
+  labels: Container;
   fx: Container;
   debug: Container;
 }
@@ -18,9 +20,10 @@ export const createLayers = (stage: Container): Layers => {
   const background = new Container({ label: 'background' });
   const props = new Container({ label: 'props' });
   const entities = new Container({ label: 'entities', sortableChildren: true });
+  const labels = new Container({ label: 'labels' });
   const fx = new Container({ label: 'fx' });
   const debug = new Container({ label: 'debug', visible: false });
-  world.addChild(background, props, entities, fx, debug);
+  world.addChild(background, props, entities, labels, fx, debug);
   stage.addChild(world);
-  return { world, background, props, entities, fx, debug };
+  return { world, background, props, entities, labels, fx, debug };
 };

@@ -89,15 +89,15 @@ const zone = (
 export const ISLAND_ZONES: Readonly<Record<ZoneId, Zone>> = {
   lookout: zone('lookout', 'Lookout', { x: 1200, y: 270 }, grid(1200, 275, 5, 1, 36), {
     x: 1200,
-    y: 170,
+    y: 148,
   }),
   library: zone('library', 'Library', { x: 560, y: 440 }, grid(560, 440, 4, 2, 44), {
     x: 560,
-    y: 290,
+    y: 271,
   }),
   workshop: zone('workshop', 'Workshop', { x: 1840, y: 450 }, grid(1840, 450, 4, 2, 44), {
     x: 1840,
-    y: 290,
+    y: 269,
   }),
   plaza: zone(
     'plaza',
@@ -117,11 +117,11 @@ export const ISLAND_ZONES: Readonly<Record<ZoneId, Zone>> = {
   ),
   boiler_room: zone('boiler_room', 'Boiler Room', { x: 1990, y: 800 }, grid(1990, 805, 3, 2, 44), {
     x: 1990,
-    y: 660,
+    y: 641,
   }),
   lighthouse: zone('lighthouse', 'Lighthouse', { x: 520, y: 1000 }, grid(530, 1005, 3, 2, 40), {
-    x: 450,
-    y: 850,
+    x: 340,
+    y: 905,
   }),
   dock: zone(
     'dock',
@@ -141,61 +141,70 @@ const prop = (
   w: number,
   h: number,
   blocks: boolean,
-  text?: string,
-): PropDef =>
-  text === undefined
-    ? { id, kind, rect: { x, y, w, h }, blocks }
-    : {
-        id,
-        kind,
-        rect: { x, y, w, h },
-        blocks,
-        text,
-      };
+  extra: Pick<PropDef, 'text' | 'scale'> = {},
+): PropDef => ({ id, kind, rect: { x, y, w, h }, blocks, ...extra });
+
+/** Pine with a small trunk footprint; the art rises ~100px above it. */
+const pine = (id: string, x: number, y: number, scale = 1): PropDef =>
+  prop(id, 'tree', x, y, 22, 14, true, { scale });
 
 export const ISLAND_PROPS: readonly PropDef[] = [
-  // Library
-  prop('shelf-1', 'bookshelf', 440, 330, 80, 36, true),
-  prop('shelf-2', 'bookshelf', 530, 330, 80, 36, true),
-  prop('shelf-3', 'bookshelf', 620, 330, 80, 36, true),
-  prop('stool-1', 'stool', 470, 500, 14, 10, false),
-  prop('stool-2', 'stool', 650, 500, 14, 10, false),
-  // Workshop
-  prop('bench', 'workbench', 1750, 340, 180, 40, true),
-  prop('anvil', 'anvil', 1950, 410, 30, 22, true),
-  prop('crate-w', 'crate', 1710, 420, 28, 24, true),
-  // Boiler room
-  prop('term-1', 'terminal', 1930, 710, 44, 40, true),
-  prop('term-2', 'terminal', 1990, 710, 44, 40, true),
-  prop('term-3', 'terminal', 2050, 710, 44, 40, true),
-  prop('pipe-1', 'pipe', 2130, 700, 18, 180, true),
-  prop('pipe-2', 'pipe', 1880, 700, 18, 180, true),
+  // Zone buildings (front elevations rising from their footprints).
+  prop('library', 'library', 460, 312, 200, 60, true),
+  prop('workshop', 'workshop', 1730, 318, 220, 60, true),
+  prop('boiler-house', 'boiler_house', 1900, 680, 180, 56, true),
+  prop('lookout-tower', 'lookout_tower', 1140, 190, 120, 40, true),
+  prop('lighthouse', 'lighthouse', 410, 880, 80, 80, true),
+  prop('lighthouse-sign', 'sign', 334, 940, 12, 6, true),
+  // Workshop yard
+  prop('crate-w1', 'crate', 1962, 398, 30, 24, true),
+  prop('crate-w2', 'crate', 1996, 404, 26, 20, true),
   // Lookout
-  prop('lookout-bench', 'bench', 1120, 232, 160, 20, false),
-  prop('telescope', 'telescope', 1310, 240, 20, 30, true),
-  // Lighthouse
-  prop('lighthouse', 'lighthouse', 420, 900, 70, 70, true),
+  prop('telescope', 'telescope', 1292, 230, 20, 18, true),
   // Gate
   prop('gate-l', 'gate_post', 1140, 910, 20, 50, true),
   prop('gate-r', 'gate_post', 1240, 910, 20, 50, true),
+  prop('gate-arch', 'gate_arch', 1140, 910, 120, 50, false),
   // Plaza
-  prop('snowman', 'snowman', 1040, 560, 28, 40, true),
-  prop('lamp-1', 'lamp', 1060, 790, 10, 10, false),
-  prop('lamp-2', 'lamp', 1340, 790, 10, 10, false),
+  prop('snowman', 'snowman', 1026, 548, 30, 30, true),
+  prop('lamp-1', 'lamp', 1055, 790, 12, 10, false),
+  prop('lamp-2', 'lamp', 1333, 790, 12, 10, false),
+  prop('lamp-3', 'lamp', 1055, 560, 12, 10, false),
+  prop('lamp-4', 'lamp', 1333, 560, 12, 10, false),
+  prop('plaza-bench', 'bench', 1290, 520, 64, 12, false),
   // Dock
   prop('crate-d', 'crate', 1080, 1115, 30, 24, true),
-  prop('lamp-d', 'lamp', 1250, 1130, 10, 10, false),
+  prop('lamp-d', 'lamp', 1250, 1130, 12, 10, false),
   // Scenery
-  prop('tree-1', 'tree', 820, 300, 28, 28, true),
-  prop('tree-2', 'tree', 1480, 250, 28, 28, true),
-  prop('tree-3', 'tree', 2060, 580, 28, 28, true),
-  prop('tree-4', 'tree', 760, 820, 28, 28, true),
-  prop('tree-5', 'tree', 1620, 960, 28, 28, true),
-  prop('tree-6', 'tree', 940, 1020, 28, 28, true),
-  prop('tree-7', 'tree', 400, 560, 28, 28, true),
+  pine('tree-1', 820, 300),
+  pine('tree-2', 1480, 250, 1.1),
+  pine('tree-3', 2060, 580),
+  pine('tree-4', 760, 820, 1.15),
+  pine('tree-5', 1620, 960),
+  pine('tree-6', 940, 1020, 1.1),
+  pine('tree-7', 400, 560, 1.2),
+  pine('tree-8', 700, 230, 0.9),
+  pine('tree-9', 960, 200, 1.05),
+  pine('tree-10', 1010, 340, 0.85),
+  pine('tree-11', 1420, 160, 0.9),
+  pine('tree-12', 1640, 250, 1.2),
+  pine('tree-13', 2020, 300, 1.1),
+  pine('tree-14', 2160, 470, 0.95),
+  pine('tree-15', 2180, 650, 1.15),
+  pine('tree-16', 2040, 1000, 1),
+  pine('tree-17', 1800, 1060, 1.1),
+  pine('tree-18', 1460, 1060, 0.9),
+  pine('tree-19', 720, 1060, 1.05),
+  pine('tree-20', 300, 800, 1.1),
+  pine('tree-21', 380, 360, 1),
+  pine('tree-22', 290, 470, 0.9),
+  pine('tree-23', 1560, 400, 1),
+  pine('tree-24', 1680, 640, 0.9),
+  pine('tree-25', 860, 690, 0.85),
   prop('rock-1', 'rock', 330, 720, 34, 24, true),
   prop('rock-2', 'rock', 2140, 920, 34, 24, true),
   prop('rock-3', 'rock', 1700, 160, 34, 24, true),
+  prop('rock-4', 'rock', 1900, 940, 28, 18, true),
 ];
 
 export const ISLAND: MapData = {

@@ -1,3 +1,4 @@
+import '@fontsource-variable/fredoka';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { z } from 'zod';

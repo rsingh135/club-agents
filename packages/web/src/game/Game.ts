@@ -14,7 +14,7 @@ import { ISLAND } from './maps/island.js';
 import type { MapData } from './maps/types.js';
 import { BubbleOverlay, type OverlayItem } from './overlay/BubbleOverlay.js';
 import { bubbleTail, BUBBLE_UPDATE_MS, bubbleVisible } from './overlay/bubbleText.js';
-import { createBackground, PALETTE } from './scene/Background.js';
+import { createBackground, createZoneSigns, PALETTE } from './scene/Background.js';
 import { Camera } from './scene/Camera.js';
 import { FxLayer } from './scene/Fx.js';
 import { createLayers, type Layers } from './scene/Layers.js';
@@ -87,9 +87,8 @@ class Game implements GameApi {
     this.nav = createNavMesh(map);
     this.scheduler = new Scheduler(map, { seed, snap: (p) => this.nav.nearestWalkable(p) });
     this.layers = createLayers(app.stage);
-    this.layers.background.addChild(
-      createBackground(app.renderer, map, createRng(hashSeed(seed, 7))),
-    );
+    this.layers.background.addChild(createBackground(map, createRng(hashSeed(seed, 7))));
+    this.layers.labels.addChild(createZoneSigns(map));
     createPropViews(map, this.layers);
     this.fx = new FxLayer(this.layers.fx, createRng(hashSeed(seed, 11)));
     this.overlay = new BubbleOverlay(host);
@@ -662,6 +661,15 @@ const loadSkins = async (): Promise<SkinProvider> => {
   }
 };
 
+/** Zone signs are Pixi Text: the web font must be ready before they rasterise. */
+const loadWorldFont = async (): Promise<void> => {
+  try {
+    await document.fonts.load('700 15px "Fredoka Variable"');
+  } catch {
+    // Falls back to the next family in the sign style.
+  }
+};
+
 /**
  * Mounts the PixiJS world into `host`. See `bridge.ts` for the contract.
  * `fast` runs the ticker at x10, `freeze` performs one sim step then stops the
@@ -679,7 +687,7 @@ export const createGame: CreateGame = async (host, bridge, opts = {}) => {
     resolution: Math.min(window.devicePixelRatio || 1, 2),
     autoDensity: true,
     roundPixels: true,
-    antialias: false,
+    antialias: true,
     backgroundColor: PALETTE.water,
     preference: 'webgl',
   });
@@ -693,7 +701,7 @@ export const createGame: CreateGame = async (host, bridge, opts = {}) => {
     app.canvas.style.userSelect = 'none';
     host.appendChild(app.canvas);
 
-    const skins = await loadSkins();
+    const [skins] = await Promise.all([loadSkins(), loadWorldFont()]);
     throwIfCancelled(opts.signal);
     return new Game(app, host, bridge, ISLAND, skins, seed);
   });
