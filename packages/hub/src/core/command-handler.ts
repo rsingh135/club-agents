@@ -5,8 +5,13 @@
  *   `commands` table; a duplicate (even across restarts, within retention)
  *   replays the stored outcome without re-executing. Concurrent duplicates
  *   share the in-flight promise.
- * - One command executes at a time (serial queue), so a command observes the
- *   world exactly as the previous one left it.
+ * - Serialisation: commands start in arrival order, and the part of a command
+ *   that reads and mutates hub state runs inside `ctx.serial(...)`, one at a
+ *   time, so it observes the world exactly as the previous one left it.
+ *   Slow I/O (downloads, registry fetches, adapter requests) runs *outside*
+ *   the serial section, so one stuck command never blocks the others.
+ *   An executor that wants full serialisation wraps its whole body in
+ *   `ctx.serial` synchronously (before its first `await`), which keeps FIFO.
  * - Failures become `err` outcomes: `bad_command` for schema violations,
  *   the `HubError` code for domain failures, `internal` for anything else.
  */
@@ -31,6 +36,8 @@ export type CommandOutcome = z.infer<typeof CommandOutcomeSchema>;
 
 export interface CommandContext {
   readonly commandId: string;
+  /** Run `fn` in the hub-wide serial section (FIFO by call order). */
+  serial<T>(fn: () => T | Promise<T>): Promise<T>;
 }
 
 /** Runs a validated command; returns its `ack.result`. Throws `HubError` for wire-visible failures. */
@@ -90,12 +97,7 @@ export class CommandHandler {
     }
     const cmd = parsed.data;
 
-    const run = this.chain.then(() => this.execute(commandId, cmd));
-    this.chain = run.then(
-      () => undefined,
-      () => undefined,
-    );
-    const tracked = run.finally(() => {
+    const tracked = this.execute(commandId, cmd).finally(() => {
       this.inflight.delete(commandId);
     });
     this.inflight.set(commandId, tracked);
@@ -105,7 +107,10 @@ export class CommandHandler {
   private async execute(commandId: string, cmd: HubCommand): Promise<CommandOutcome> {
     let outcome: CommandOutcome;
     try {
-      const result = await this.executor(cmd, { commandId });
+      const result = await this.executor(cmd, {
+        commandId,
+        serial: (fn) => this.serial(fn),
+      });
       outcome = { type: 'ack', result };
     } catch (error) {
       if (isHubError(error)) {
@@ -117,6 +122,15 @@ export class CommandHandler {
     }
     this.remember(commandId, outcome);
     return outcome;
+  }
+
+  private serial<T>(fn: () => T | Promise<T>): Promise<T> {
+    const run = this.chain.then(fn);
+    this.chain = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
   }
 
   private recall(commandId: string): CommandOutcome | null {

@@ -246,6 +246,12 @@ describe('NavMesh', () => {
     expect(nav.nearestWalkable({ x: 40, y: 24 })).toEqual(last);
   });
 
+  it('walks to a different point inside the same cell', () => {
+    // Both in cell (0,0) of a 16px grid, ~11px apart.
+    expect(nav.findPath({ x: 2, y: 2 }, { x: 10, y: 10 })).toEqual([{ x: 10, y: 10 }]);
+    expect(nav.findPath({ x: 2, y: 2 }, { x: 2.2, y: 2 })).toEqual([]);
+  });
+
   it('returns an empty path when already at the destination', () => {
     expect(nav.findPath({ x: 8, y: 8 }, { x: 8, y: 8 })).toEqual([]);
   });

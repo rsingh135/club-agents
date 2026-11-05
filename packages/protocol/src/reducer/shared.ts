@@ -40,6 +40,28 @@ export function pendingPermissionsOf(world: World, agentId: AgentId): Permission
   return out;
 }
 
+/**
+ * Tool calls that pruning must never drop, and that `checkInvariants` counts
+ * on top of the per-agent bound: calls with a pending permission (the status
+ * invariant needs them) and still-running calls of the current turn (their
+ * next `toolCall.updated` would otherwise resurrect them as stubs).
+ */
+export function protectedToolCallIds(world: World, agent: Agent): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const permission of Object.values(world.permissions)) {
+    if (permission.agentId === agent.id && permission.state === 'pending')
+      ids.add(permission.toolCallId);
+  }
+  if (agent.currentTurnId !== null) {
+    for (const id of agent.toolCallIds) {
+      const toolCall = world.toolCalls[id];
+      if (toolCall?.turnId !== agent.currentTurnId) continue;
+      if (toolCall.status === 'pending' || toolCall.status === 'in_progress') ids.add(id);
+    }
+  }
+  return ids;
+}
+
 export function hasPendingPermission(
   world: World,
   agentId: AgentId,

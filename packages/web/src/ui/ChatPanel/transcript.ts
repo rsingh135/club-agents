@@ -43,7 +43,76 @@ function byOrder(a: TranscriptItem, b: TranscriptItem): number {
   return 0;
 }
 
-export function buildTranscript(agent: Agent, world: World): TurnGroup[] {
+/** What a transcript reads from an agent and from the world. */
+export type TranscriptAgent = Pick<Agent, 'turnIds' | 'messageIds' | 'toolCallIds'>;
+export type TranscriptWorld = Pick<World, 'turns' | 'messages' | 'toolCalls'>;
+
+/**
+ * Everything the transcript depends on, as identities: the agent's id lists and
+ * the objects they point at. Two sources are equal when every reference is,
+ * which (with the structurally sharing reducer) means "nothing this transcript
+ * shows changed", however busy other agents are.
+ */
+export interface TranscriptSource {
+  readonly turnIds: Agent['turnIds'];
+  readonly messageIds: Agent['messageIds'];
+  readonly toolCallIds: Agent['toolCallIds'];
+  readonly turns: ReadonlyArray<Turn | undefined>;
+  readonly messages: ReadonlyArray<Message | undefined>;
+  readonly toolCalls: ReadonlyArray<ToolCall | undefined>;
+}
+
+export function transcriptSourceOf(
+  agent: TranscriptAgent | undefined,
+  world: TranscriptWorld,
+): TranscriptSource | null {
+  if (!agent) return null;
+  return {
+    turnIds: agent.turnIds,
+    messageIds: agent.messageIds,
+    toolCallIds: agent.toolCallIds,
+    turns: agent.turnIds.map((id) => world.turns[id]),
+    messages: agent.messageIds.map((id) => world.messages[id]),
+    toolCalls: agent.toolCallIds.map((id) => world.toolCalls[id]),
+  };
+}
+
+function sameRefs<T>(a: readonly T[], b: readonly T[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) if (!Object.is(a[i], b[i])) return false;
+  return true;
+}
+
+export function transcriptSourceEqual(
+  a: TranscriptSource | null,
+  b: TranscriptSource | null,
+): boolean {
+  if (a === null || b === null) return a === b;
+  return (
+    sameRefs(a.turns, b.turns) &&
+    sameRefs(a.messages, b.messages) &&
+    sameRefs(a.toolCalls, b.toolCalls) &&
+    sameRefs(a.turnIds, b.turnIds) &&
+    sameRefs(a.messageIds, b.messageIds) &&
+    sameRefs(a.toolCallIds, b.toolCallIds)
+  );
+}
+
+/** Rows are rebuilt as new objects; this compares what a row actually renders. */
+export function rowEqual(a: Row, b: Row): boolean {
+  if (a.type === 'turn' || b.type === 'turn') {
+    return a.type === 'turn' && b.type === 'turn' && a.turn === b.turn && a.count === b.count;
+  }
+  if (a.item.kind === 'message' || b.item.kind === 'message') {
+    return (
+      a.item.kind === 'message' && b.item.kind === 'message' && a.item.message === b.item.message
+    );
+  }
+  return a.item.toolCall === b.item.toolCall;
+}
+
+export function buildTranscript(agent: TranscriptAgent, world: TranscriptWorld): TurnGroup[] {
   const groups = new Map<string, TurnGroup>();
   const groupFor = (turnId: TurnId | null): TurnGroup => {
     const key = turnId ?? '';

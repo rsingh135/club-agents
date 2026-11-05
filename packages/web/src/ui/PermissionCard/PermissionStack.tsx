@@ -6,8 +6,13 @@ import { PermissionCard } from './PermissionCard.js';
 
 export const MAX_VISIBLE_CARDS = 3;
 
+export interface PermissionStackProps {
+  /** Forwarded to each card (tests pass 0). */
+  armDelayMs?: number;
+}
+
 /** All pending permission cards, oldest in front. */
-export function PermissionStack(): JSX.Element | null {
+export function PermissionStack({ armDelayMs }: PermissionStackProps = {}): JSX.Element | null {
   const pending = useAppStore(selectPendingPermissions);
   if (pending.length === 0) return null;
   const visible = pending.slice(0, MAX_VISIBLE_CARDS);
@@ -23,6 +28,7 @@ export function PermissionStack(): JSX.Element | null {
             key={permission.id}
             permission={permission}
             hotkeys={index === list.length - 1}
+            {...(armDelayMs !== undefined ? { armDelayMs } : {})}
           />
         ))}
     </div>

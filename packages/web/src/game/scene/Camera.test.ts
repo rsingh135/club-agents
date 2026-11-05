@@ -47,6 +47,36 @@ describe('Camera', () => {
     expect(t.scale).toBe(1);
   });
 
+  it('snaps offsets to the device-pixel grid at every zoom and DPR', () => {
+    for (const res of [1, 1.25, 1.5, 2]) {
+      for (const z of ZOOM_STEPS) {
+        const c = cam();
+        c.setResolution(res);
+        c.setZoom(z);
+        c.jumpTo({ x: 1000.37, y: 700.51 });
+        const t = c.transform();
+        expect(Math.abs(t.x * res - Math.round(t.x * res))).toBeLessThan(1e-9);
+        expect(Math.abs(t.y * res - Math.round(t.y * res))).toBeLessThan(1e-9);
+      }
+    }
+  });
+
+  it('places the overlay exactly where the renderer draws the sprite', () => {
+    const c = cam();
+    c.setResolution(1.5);
+    c.setZoom(1.5);
+    for (let i = 0; i < 50; i++) {
+      c.update({ x: 1000 + i * 3.7, y: 700 + i * 1.3 }, 16);
+      const ex = 100.5 + i * 0.37;
+      const t = c.transform();
+      // Renderer: sprite at round(e.x) inside the world container, then roundPixels.
+      const sprite = Math.round((Math.round(ex) * t.scale + t.x) * 1.5) / 1.5;
+      // Overlay: rounded world position through worldToScreen, then the same snap.
+      const plate = c.snap(c.worldToScreen({ x: Math.round(ex), y: 0 }).x);
+      expect(plate).toBeCloseTo(sprite, 9);
+    }
+  });
+
   it('worldToScreen / screenToWorld round-trip at every zoom', () => {
     const c = cam();
     c.setZoom(0.5);

@@ -41,13 +41,36 @@ export const IDLE_SIT_AFTER_MS = 20_000;
 /**
  * Time-weighted most common tool kind over the trailing window. `null`
  * (no tool) competes too, so a 300ms `read` blip never drags a penguin to the
- * Library. Samples must be in ascending `t`.
+ * Library. Samples must be in ascending `t`. `incumbent` (the previous winner)
+ * keeps the title on a tie, so evenly alternating kinds do not flap.
  */
 export const dominantToolKind = (
   samples: readonly ToolSample[],
   now: number,
   windowMs = DOMINANCE_WINDOW_MS,
+  incumbent?: ToolKind | null,
 ): ToolKind | null => {
+  const weights = kindWeights(samples, now, windowMs);
+  let best: ToolKind | null = null;
+  let bestW = -1;
+  for (const [kind, w] of weights) {
+    if (w > bestW) {
+      bestW = w;
+      best = kind;
+    }
+  }
+  if (incumbent !== undefined && best !== incumbent && (weights.get(incumbent) ?? -1) >= bestW) {
+    return incumbent;
+  }
+  return best;
+};
+
+/** Time (ms) each kind held over the trailing window. */
+export const kindWeights = (
+  samples: readonly ToolSample[],
+  now: number,
+  windowMs = DOMINANCE_WINDOW_MS,
+): Map<ToolKind | null, number> => {
   const from = now - windowMs;
   const weights = new Map<ToolKind | null, number>();
   for (let i = 0; i < samples.length; i++) {
@@ -60,16 +83,16 @@ export const dominantToolKind = (
     if (w <= 0) continue;
     weights.set(s.kind, (weights.get(s.kind) ?? 0) + w);
   }
-  let best: ToolKind | null = null;
-  let bestW = -1;
-  for (const [kind, w] of weights) {
-    if (w > bestW) {
-      bestW = w;
-      best = kind;
-    }
-  }
-  return best;
+  return weights;
 };
+
+/** Fraction (0..1) of the whole window that `kind` held (unobserved time counts against it). */
+export const kindShare = (
+  samples: readonly ToolSample[],
+  now: number,
+  kind: ToolKind | null,
+  windowMs = DOMINANCE_WINDOW_MS,
+): number => (kindWeights(samples, now, windowMs).get(kind) ?? 0) / windowMs;
 
 /** Drops samples that can no longer influence the window (keeps one older anchor). */
 export const pruneSamples = (
@@ -164,7 +187,10 @@ export const deriveIntent = (facts: AgentFacts, recent: RecentActivity, now: num
       break;
   }
 
-  if (facts.isThinking || recent.dominantKind === 'think') {
+  // Thinking reaches the Lookout only through `dominantKind` (the Scheduler
+  // samples thought gaps as `think`): the instantaneous flag is true in every
+  // model-latency gap between tool calls and would yank penguins back and forth.
+  if (recent.dominantKind === 'think') {
     return workIntent('lookout', 'think', 'thought');
   }
   switch (recent.dominantKind) {
@@ -188,9 +214,13 @@ export const deriveIntent = (facts: AgentFacts, recent: RecentActivity, now: num
   return {
     behaviour: 'work',
     zone: 'stay',
-    anim: facts.isTyping ? 'typing' : 'idle_down',
-    emote: null,
+    anim: facts.isTyping ? 'typing' : facts.isThinking ? 'think' : 'idle_down',
+    emote: facts.isThinking ? 'thought' : null,
     bypass: false,
     wander: false,
   };
 };
+
+/** What the Scheduler samples each tick: thought gaps count as `think`. */
+export const sampledKind = (facts: AgentFacts): ToolKind | null =>
+  facts.activeToolKind ?? (facts.isThinking ? 'think' : null);

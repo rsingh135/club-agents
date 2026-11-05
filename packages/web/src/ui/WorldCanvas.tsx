@@ -7,6 +7,7 @@ import { useEffect, useRef, type JSX } from 'react';
 
 import type { AgentFacts, GameApi, GameBridge } from '../game/bridge.js';
 import { createGame } from '../game/Game.js';
+import { MountCancelledError } from '../game/mountGuard.js';
 import { setDevHookGame } from '../state/devHooks.js';
 import { useAppStoreApi } from '../state/react.js';
 import { createAgentFactsSelector, createBubbleTextAccessor } from '../state/selectors.js';
@@ -74,9 +75,10 @@ export function WorldCanvas(): JSX.Element {
     if (!host) return undefined;
     let cancelled = false;
     let api: GameApi | null = null;
+    const abort = new AbortController();
     const options = gameOptionsFromSearch(window.location.search);
 
-    createGame(host, createGameBridge(store), options)
+    createGame(host, createGameBridge(store), { ...options, signal: abort.signal })
       .then((created) => {
         if (cancelled) {
           created.destroy();
@@ -87,6 +89,8 @@ export function WorldCanvas(): JSX.Element {
         setDevHookGame(created);
       })
       .catch((error: unknown) => {
+        // A cancelled mount (unmount / StrictMode) already cleaned up after itself.
+        if (cancelled || error instanceof MountCancelledError) return;
         console.error('[world] failed to start', error);
         store.getState().ui.pushToast({
           level: 'error',
@@ -97,6 +101,7 @@ export function WorldCanvas(): JSX.Element {
 
     return () => {
       cancelled = true;
+      abort.abort();
       api?.destroy();
       api = null;
       setWorldApi(null);

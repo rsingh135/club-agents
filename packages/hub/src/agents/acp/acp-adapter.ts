@@ -43,6 +43,8 @@ export const DEFAULT_INITIALIZE_TIMEOUT_MS = 60_000;
 export const DEFAULT_SESSION_TIMEOUT_MS = 60_000;
 export const DEFAULT_LOAD_TIMEOUT_MS = 120_000;
 export const SHUTDOWN_GRACE_MS = 1_000;
+/** `<dataDir>/launch`: the empty, hub-owned cwd of npx launches. */
+export const LAUNCHER_DIR = 'launch';
 
 /** JSON-RPC error code ACP agents use for "authentication required". */
 export const ACP_AUTH_REQUIRED_CODE = -32000;
@@ -50,6 +52,8 @@ export const ACP_AUTH_REQUIRED_CODE = -32000;
 export interface AcpAdapterOptions {
   /** Directory for per-agent stderr logs (`<agentId>.log`); `null` disables them. */
   readonly logsDir: string | null;
+  /** Hub-owned working directory for npx launches (see `process.ts`). */
+  readonly launcherCwd?: string;
   readonly logger?: Logger;
   readonly initializeTimeoutMs?: number;
   readonly sessionTimeoutMs?: number;
@@ -116,6 +120,9 @@ export class AcpAdapter implements AgentAdapter {
   readonly id = 'acp' as const;
   private readonly options: AcpAdapterOptions;
   private readonly live = new Set<AcpHandle>();
+  /** Handles whose start (initialize / session) is still in flight. */
+  private readonly starting = new Set<AcpHandle>();
+  private closed = false;
 
   constructor(options: AcpAdapterOptions) {
     this.options = options;
@@ -134,12 +141,19 @@ export class AcpAdapter implements AgentAdapter {
     return this.start(req, sink, req.sessionId);
   }
 
+  /** Stop every live handle and abort starts still in flight; later spawns are refused. */
   async shutdown(): Promise<void> {
+    this.closed = true;
     const handles = [...this.live];
+    const starting = [...this.starting];
     this.live.clear();
-    await Promise.all(
-      handles.map((handle) => handle.stop({ graceMs: SHUTDOWN_GRACE_MS }).catch(() => undefined)),
-    );
+    this.starting.clear();
+    await Promise.all([
+      ...handles.map((handle) =>
+        handle.stop({ graceMs: SHUTDOWN_GRACE_MS }).catch(() => undefined),
+      ),
+      ...starting.map((handle) => handle.abort().catch(() => undefined)),
+    ]);
   }
 
   private async start(
@@ -147,10 +161,12 @@ export class AcpAdapter implements AgentAdapter {
     sink: AdapterSink,
     resumeSessionId: string | null,
   ): Promise<AcpHandle> {
+    if (this.closed) throw new AdapterStartError('spawn_failed', 'the ACP adapter is shut down');
     const logsDir = this.options.logsDir;
     const process = (this.options.spawnProcess ?? spawnAgentProcess)({
       kind: req.kind,
       cwd: req.cwd,
+      ...(this.options.launcherCwd !== undefined && { launcherCwd: this.options.launcherCwd }),
       logFile: logsDir === null ? null : join(logsDir, `${req.agentId}.log`),
       onStderrLine: (line) => {
         sink.log('debug', line, { stream: 'stderr' });
@@ -174,6 +190,7 @@ export class AcpAdapter implements AgentAdapter {
       }),
     });
     const failCode = resumeSessionId === null ? 'spawn_failed' : 'resume_failed';
+    this.starting.add(handle);
     try {
       const agent = handle.connect();
       const initRaw = await this.settle(
@@ -258,6 +275,9 @@ export class AcpAdapter implements AgentAdapter {
         else sink.log('debug', 'session modes ignored', { reason: z.prettifyError(parsed.error) });
       }
 
+      if (this.isClosed()) {
+        throw new AdapterStartError(failCode, 'the ACP adapter shut down during start');
+      }
       handle.ready({
         sessionId,
         caps: { ...caps, setMode: modes !== undefined },
@@ -273,7 +293,14 @@ export class AcpAdapter implements AgentAdapter {
     } catch (error) {
       await handle.abort().catch(() => undefined);
       throw this.startError(error, failCode, process);
+    } finally {
+      this.starting.delete(handle);
     }
+  }
+
+  /** Read through a method: `shutdown` may flip it while `start` awaits. */
+  private isClosed(): boolean {
+    return this.closed;
   }
 
   /** Race a request against the process dying and a timeout. */
@@ -357,6 +384,7 @@ export function createAcpAdapter(
 ): AcpAdapter {
   return new AcpAdapter({
     logsDir: join(config.dataDir, 'logs'),
+    launcherCwd: join(config.dataDir, LAUNCHER_DIR),
     ...(logger !== undefined && { logger }),
   });
 }

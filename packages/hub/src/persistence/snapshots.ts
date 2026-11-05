@@ -7,9 +7,12 @@
  * - Events older than `oldestKeptSnapshot.seq - EVENT_RETENTION_BEHIND` and
  *   commands older than {@link COMMAND_RETENTION_MS} are deleted after each
  *   snapshot.
- * - Boot = latest snapshot + replay of everything after it.
+ * - Boot = latest snapshot + replay of everything after it. A hole in the
+ *   log after the snapshot (only possible from a database written by an older
+ *   hub, or edited by hand) is bridged and reported instead of making the
+ *   database unbootable.
  */
-import { emptyWorld, replay, type World } from '@club-agents/protocol';
+import { emptyWorld, reduce, type World } from '@club-agents/protocol';
 
 import type { HubDatabase } from './sqlite.js';
 
@@ -48,16 +51,37 @@ export function shouldSnapshot(
   return now - state.lastSnapshotTs >= everyMs;
 }
 
-/** Latest snapshot + replay. Returns `emptyWorld()` for a fresh database. */
-export function loadWorld(db: HubDatabase): World {
+export interface SeqGap {
+  /** The seq the replay expected next. */
+  readonly expected: number;
+  /** The seq it found instead (`> expected`). */
+  readonly actual: number;
+}
+
+export interface LoadWorldOptions {
+  /** Called for every hole bridged during replay. */
+  readonly onGap?: (gap: SeqGap) => void;
+}
+
+/**
+ * Latest snapshot + replay. Returns `emptyWorld()` for a fresh database.
+ * Never throws `SeqGapError`: events missing from the log are skipped (they
+ * are gone either way) and reported through `onGap`, so the hub still boots.
+ */
+export function loadWorld(db: HubDatabase, options: LoadWorldOptions = {}): World {
   const snapshot = db.latestSnapshot();
   let world = snapshot?.world ?? emptyWorld();
-  let cursor = world.seq;
   for (;;) {
-    const page = db.readEvents(cursor, REPLAY_PAGE);
+    const page = db.readEvents(world.seq, REPLAY_PAGE);
     if (page.length === 0) break;
-    world = replay(world, page);
-    cursor = world.seq;
+    for (const event of page) {
+      const expected = world.seq + 1;
+      if (event.seq !== expected) {
+        options.onGap?.({ expected, actual: event.seq });
+        world = { ...world, seq: event.seq - 1 };
+      }
+      world = reduce(world, event);
+    }
   }
   return world;
 }
@@ -90,16 +114,34 @@ export class SnapshotManager {
     return shouldSnapshot(this.state, headSeq, now, this.options);
   }
 
-  /** Snapshot `world` (at `world.seq`), prune old snapshots and apply retention. */
-  take(world: World, now: number): void {
+  /**
+   * Snapshot `world` (at `world.seq`), prune old snapshots and apply retention.
+   * `keep` overrides how many snapshots survive (1 after `agent.remove`, so no
+   * retained snapshot still contains the removed agent).
+   */
+  take(world: World, now: number, options: { readonly keep?: number } = {}): void {
+    this.db.transaction(() => {
+      this.write(world, now, options.keep);
+    });
+    this.noteTaken(world.seq, now);
+  }
+
+  /**
+   * The database side of {@link take}, for callers that snapshot inside their
+   * own transaction; they call {@link noteTaken} once it has committed.
+   */
+  write(world: World, now: number, keep: number = this.options.keep): void {
     this.db.transaction(() => {
       this.db.insertSnapshot(world.seq, now, world);
-      const oldestKept = this.db.pruneSnapshots(this.options.keep) ?? world.seq;
+      const oldestKept = this.db.pruneSnapshots(Math.max(1, keep)) ?? world.seq;
       const cutoff = oldestKept - this.options.eventRetentionBehind;
       if (cutoff > 0) this.db.deleteEventsBefore(cutoff);
       this.db.pruneCommandsBefore(now - this.options.commandRetentionMs);
     });
-    this.lastSnapshotSeq = world.seq;
+  }
+
+  noteTaken(seq: number, now: number): void {
+    this.lastSnapshotSeq = seq;
     this.lastSnapshotTs = now;
   }
 

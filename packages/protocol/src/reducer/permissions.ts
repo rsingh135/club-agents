@@ -2,7 +2,7 @@ import type { AgentId, TurnId } from '../ids.js';
 import type { HubEventOf } from '../schemas/events.js';
 import type { PermissionCancelReason, PermissionRequest, World } from '../schemas/world.js';
 import { hasPendingPermission, putAgent, putPermission, putToolCall } from './shared.js';
-import { ensureToolCall } from './toolcalls.js';
+import { ensureToolCall, ownsToolCall } from './toolcalls.js';
 import { setStatus, transition } from './transitions.js';
 
 function cancelled(
@@ -23,6 +23,10 @@ function cancelled(
  * `awaiting_permission`) or already `awaiting_permission`. In any other
  * status the hub has already cancelled it (or will), so it is stored resolved
  * as `cancelled/turn_cancelled`; the later `permission.resolved` is a no-op.
+ *
+ * A call may receive several requests over its life. Every request is kept
+ * (the hub still awaits an answer to each pending one, so none may vanish or
+ * be auto-resolved here); `toolCall.permissionId` just points at the newest.
  */
 export function onPermissionRequested(
   world: World,
@@ -32,34 +36,35 @@ export function onPermissionRequested(
   if (!agent) return world;
   const { permissionId, toolCallId, turnId, options } = event.payload;
   if (world.permissions[permissionId]) return world;
+  if (!ownsToolCall(agent, toolCallId)) return world;
   const known = world.toolCalls[toolCallId];
   if (known && known.agentId !== agent.id) return world;
 
   const ensured = ensureToolCall(world, agent, toolCallId, turnId, event.ts);
-  let next = ensured.world;
-  // Only the latest request stays attached to the call; drop a superseded one.
-  const previous = ensured.toolCall.permissionId;
-  if (previous !== null && previous !== permissionId) {
-    const { [previous]: _dropped, ...rest } = next.permissions;
-    next = { ...next, permissions: rest };
-  }
-  next = putToolCall(next, { ...ensured.toolCall, permissionId, updatedAt: event.ts });
+  let next = putToolCall(ensured.world, {
+    ...ensured.toolCall,
+    permissionId,
+    updatedAt: event.ts,
+  });
 
-  const pending: PermissionRequest = {
+  const current = next.agents[agent.id] ?? agent;
+  const admissible = current.status === 'busy' || current.status === 'awaiting_permission';
+  // While pending, the request belongs to the agent's current turn by
+  // definition (that is the turn blocked on it); the payload's `turnId` may be
+  // stale or null and would otherwise outlive the turn.
+  const request: PermissionRequest = {
     id: permissionId,
     agentId: agent.id,
     toolCallId,
-    turnId: turnId ?? ensured.toolCall.turnId,
+    turnId: admissible ? current.currentTurnId : (turnId ?? ensured.toolCall.turnId),
     options,
     state: 'pending',
     decision: null,
     requestedAt: event.ts,
     resolvedAt: null,
   };
-  const current = next.agents[agent.id] ?? agent;
-  const admissible = current.status === 'busy' || current.status === 'awaiting_permission';
-  if (!admissible) return putPermission(next, cancelled(pending, 'turn_cancelled', event.ts));
-  next = putPermission(next, pending);
+  if (!admissible) return putPermission(next, cancelled(request, 'turn_cancelled', event.ts));
+  next = putPermission(next, request);
   return putAgent(
     next,
     setStatus(current, transition(current.status, 'permission.requested'), event.ts),

@@ -184,6 +184,79 @@ describe('HubSocket', () => {
     expect(store.getState().hub.connection.status).toBe('open');
   });
 
+  it('resyncs with a snapshot when the hub identity changed (fresh database)', async () => {
+    const { store, ws } = connect();
+    const first = ws();
+    first.open();
+    const { world, events } = makeWorld();
+    first.receive({ type: 'welcome', hubId: 'A', protocolVersion: PROTOCOL_VERSION, headSeq: 3 });
+    first.receive({ type: 'snapshot', seq: 3, world });
+    expect(store.getState().hub.connection.hubId).toBe('A');
+    first.drop();
+    vi.advanceTimersByTime(backoffDelay(1));
+
+    const second = ws();
+    second.open();
+    expect(second.sent[0]).toMatchObject({ afterSeq: 3 });
+    // Hub B happens to be past seq 3 and would send a delta from its own log.
+    second.receive({ type: 'welcome', hubId: 'B', protocolVersion: PROTOCOL_VERSION, headSeq: 9 });
+    expect(second.closed?.code).toBe(4000);
+    expect(store.getState().hub.connection.status).not.toBe('open');
+    const foreign = { ...events[0]!, seq: 4 };
+    second.receive({ type: 'events', events: [foreign] });
+    expect(store.getState().hub.lastSeq).toBe(3);
+
+    await flush();
+    vi.advanceTimersByTime(0);
+    const third = ws();
+    expect(third).not.toBe(second);
+    third.open();
+    expect(third.sent[0]).toMatchObject({ type: 'hello', afterSeq: null });
+    third.receive({ type: 'welcome', hubId: 'B', protocolVersion: PROTOCOL_VERSION, headSeq: 0 });
+    third.receive({ type: 'snapshot', seq: 0, world: emptyWorld() });
+    expect(store.getState().hub.connection).toMatchObject({ status: 'open', hubId: 'B' });
+    expect(store.getState().hub.world.agents[agentId(1)]).toBeUndefined();
+  });
+
+  it('stays syncing when ahead of the hub until the snapshot lands', () => {
+    const { store, ws } = connect();
+    const { world } = makeWorld();
+    store.getState().hub.applySnapshot(world);
+    ws().open();
+    ws().receive({ type: 'welcome', hubId: 'h', protocolVersion: PROTOCOL_VERSION, headSeq: 1 });
+    expect(store.getState().hub.connection.status).toBe('syncing');
+    ws().receive({ type: 'snapshot', seq: 0, world: emptyWorld() });
+    expect(store.getState().hub.connection.status).toBe('open');
+  });
+
+  it('retries immediately once after a resync, then backs off if the hub is gone', async () => {
+    const { store, ws } = connect();
+    const first = ws();
+    first.open();
+    first.receive({ type: 'welcome', hubId: 'h', protocolVersion: PROTOCOL_VERSION, headSeq: 0 });
+    first.receive({ type: 'snapshot', seq: 0, world: emptyWorld() });
+    const { events } = makeWorld();
+    first.receive({ type: 'events', events: [events[1]!] }); // gap: seq 2, expected 1
+    await flush();
+    vi.advanceTimersByTime(0);
+    expect(MockWebSocket.instances).toHaveLength(2);
+
+    // The hub went away: the immediate retry fails, and so do the next ones.
+    ws().drop();
+    expect(store.getState().hub.connection.attempt).toBe(2);
+    vi.advanceTimersByTime(0);
+    expect(MockWebSocket.instances).toHaveLength(2);
+    vi.advanceTimersByTime(backoffDelay(2));
+    expect(MockWebSocket.instances).toHaveLength(3);
+    ws().drop();
+    vi.advanceTimersByTime(backoffDelay(3) - 1);
+    expect(MockWebSocket.instances).toHaveLength(3);
+    // The snapshot request survives the failed attempts.
+    vi.advanceTimersByTime(1);
+    ws().open();
+    expect(ws().sent[0]).toMatchObject({ afterSeq: null });
+  });
+
   it('stops for good on unauthorized and protocol mismatch', async () => {
     const a = connect();
     a.ws().open();

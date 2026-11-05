@@ -3,7 +3,13 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createAppStore } from '../state/store.js';
 import { agentId } from '../state/testing/worldBuilder.js';
-import { CommandClient, CommandError, type CommandTransport } from './CommandClient.js';
+import {
+  COMMAND_SLOW_MS,
+  COMMAND_TIMEOUT_MS,
+  CommandClient,
+  CommandError,
+  type CommandTransport,
+} from './CommandClient.js';
 
 function fakeTransport(open = true) {
   const sent: ClientFrame[] = [];
@@ -44,7 +50,6 @@ function setup(open = true) {
   const client = new CommandClient(t.transport, {
     store,
     randomUUID: () => `id-${++n}`,
-    timeoutMs: 30_000,
   });
   return { store, client, ...t };
 }
@@ -78,11 +83,39 @@ describe('CommandClient', () => {
     vi.useRealTimers();
   });
 
-  it('rejects after 30s with timeout', async () => {
+  it('a slow hub warns but keeps the command pending until the ack arrives', async () => {
+    const { client, receive, store } = setup();
+    const promise = client.send({ type: 'agent.spawn', kindId: 'k' as never, cwd: '/x' });
+    let settled = false;
+    void promise.then(
+      () => (settled = true),
+      () => (settled = true),
+    );
+    vi.advanceTimersByTime(COMMAND_SLOW_MS);
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    expect(store.getState().ui.pendingCommands['id-1']).toBeDefined();
+    const toasts = store.getState().ui.toasts;
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0]).toMatchObject({ level: 'warning', title: 'Still waiting for the hub…' });
+
+    // The late ack (e.g. after an install) still resolves the original promise.
+    receive({
+      type: 'ack',
+      commandId: 'id-1',
+      result: { agentId: 'ag_01ARZ3NDEKTSV4RRFFQ69G5FAV' },
+    });
+    await expect(promise).resolves.toEqual({ agentId: 'ag_01ARZ3NDEKTSV4RRFFQ69G5FAV' });
+    expect(store.getState().ui.pendingCommands).toEqual({});
+    expect(store.getState().ui.toasts).toHaveLength(0);
+    vi.useRealTimers();
+  });
+
+  it('gives up with timeout only after the hard limit', async () => {
     const { client } = setup();
     const promise = client.send({ type: 'kinds.refresh' });
     const assertion = expect(promise).rejects.toMatchObject({ code: 'timeout' });
-    vi.advanceTimersByTime(30_000);
+    vi.advanceTimersByTime(COMMAND_TIMEOUT_MS);
     await assertion;
     vi.useRealTimers();
   });

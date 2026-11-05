@@ -67,6 +67,8 @@ export interface InMemoryAdapterOptions {
   /** Return an error to make `spawn`/`attach` reject. */
   readonly failSpawn?: (req: SpawnRequest) => Error | null;
   readonly modes?: SessionModes;
+  /** Awaited before a handle is created: lets a test hold a start in flight. */
+  readonly startGate?: () => Promise<void>;
 }
 
 interface PendingPermission {
@@ -317,7 +319,12 @@ export class InMemoryAdapter implements AgentAdapter {
     return Promise.resolve();
   }
 
-  private create(req: SpawnRequest | AttachRequest, sink: AdapterSink): Promise<AgentHandle> {
+  private async create(req: SpawnRequest | AttachRequest, sink: AdapterSink): Promise<AgentHandle> {
+    if (this.options.startGate !== undefined) await this.options.startGate();
+    return this.createNow(req, sink);
+  }
+
+  private createNow(req: SpawnRequest | AttachRequest, sink: AdapterSink): Promise<AgentHandle> {
     const failure = this.options.failSpawn?.(req) ?? null;
     if (failure !== null) return Promise.reject(failure);
     const handle = new InMemoryHandle(req, sink, this.caps, this.options.modes);

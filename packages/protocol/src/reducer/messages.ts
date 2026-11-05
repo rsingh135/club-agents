@@ -36,7 +36,9 @@ export function onMessageAppended(world: World, event: HubEventOf<'message.appen
   if (!existing) {
     return putMessage(list(world, agent, messageId), create(agent, messageId, turnId, role, text));
   }
-  if (existing.agentId !== agent.id || existing.truncated || text.length === 0) return world;
+  // Completion is final: the hub mints a new messageId for later chunks.
+  if (existing.agentId !== agent.id || existing.complete) return world;
+  if (existing.truncated || text.length === 0) return world;
   const room = MESSAGE_TEXT_MAX_CHARS - existing.text.length;
   if (text.length <= room) return putMessage(world, { ...existing, text: existing.text + text });
   return putMessage(world, {
@@ -55,7 +57,8 @@ export function onMessageBlockAdded(world: World, event: HubEventOf<'message.blo
     const message = create(agent, messageId, turnId, role, '');
     return putMessage(list(world, agent, messageId), { ...message, blocks: [block] });
   }
-  if (existing.agentId !== agent.id || existing.blocks.length >= MAX_MESSAGE_BLOCKS) return world;
+  if (existing.agentId !== agent.id || existing.complete) return world;
+  if (existing.blocks.length >= MAX_MESSAGE_BLOCKS) return world;
   return putMessage(world, { ...existing, blocks: [...existing.blocks, block] });
 }
 

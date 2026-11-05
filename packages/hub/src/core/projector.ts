@@ -40,8 +40,20 @@ export class Projector {
 
   /** Fold `events` (contiguous, `seq === world.seq + 1`). Throws `SeqGapError` on a gap. */
   apply(events: readonly HubEvent[]): World {
+    const next = this.fold(events);
+    this.commit(next);
+    return next;
+  }
+
+  /** Pure: the world after `events`, without making it current. Throws `SeqGapError` on a gap. */
+  fold(events: readonly HubEvent[]): World {
     let next = this.current;
     for (const event of events) next = reduce(next, event, { bounds: this.bounds });
+    return next;
+  }
+
+  /** Make a world computed by {@link fold} current (and check invariants when enabled). */
+  commit(next: World): void {
     this.current = next;
     if (this.verify) {
       const problems = checkInvariants(next, this.bounds);
@@ -49,7 +61,6 @@ export class Projector {
         this.logger?.error({ seq: next.seq, problems }, 'world invariants violated');
       }
     }
-    return next;
   }
 
   reset(world: World): void {

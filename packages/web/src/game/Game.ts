@@ -9,6 +9,7 @@ import { composeSkinProviders, type SkinProvider } from '../assets/skins/SkinPro
 
 import type { AgentFacts, CreateGame, GameApi, GameBridge, GameSettings } from './bridge.js';
 import { attachInput } from './input/Pointer.js';
+import { mountGuarded, throwIfCancelled } from './mountGuard.js';
 import { ISLAND } from './maps/island.js';
 import type { MapData } from './maps/types.js';
 import { BubbleOverlay, type OverlayItem } from './overlay/BubbleOverlay.js';
@@ -108,6 +109,7 @@ class Game implements GameApi {
     this.layers.entities.addChild(this.playerView.container);
 
     this.camera = new Camera(map.width, map.height, map.spawn);
+    this.camera.setResolution(app.renderer.resolution);
     this.camera.setViewport(
       app.renderer.width / app.renderer.resolution,
       app.renderer.height / app.renderer.resolution,
@@ -559,8 +561,9 @@ class Game implements GameApi {
       displayName: player.displayName,
       kindId: 'player',
       color: PLAYER_COLOR,
-      x: player.x,
-      y: player.y,
+      // Same rounding as PenguinView.sync, so plates sit exactly on sprites.
+      x: Math.round(player.x),
+      y: Math.round(player.y),
       alpha: 1,
       selected: false,
       isPlayer: true,
@@ -600,8 +603,8 @@ class Game implements GameApi {
         displayName: e.displayName,
         kindId: e.kindId,
         color: e.color,
-        x: e.x,
-        y: e.y,
+        x: Math.round(e.x),
+        y: Math.round(e.y),
         alpha: e.alpha,
         selected,
         isPlayer: false,
@@ -617,6 +620,7 @@ class Game implements GameApi {
       (p) => this.camera.worldToScreen(p),
       this.camera.zoom,
       this.camera.viewport,
+      (v) => this.camera.snap(v),
     );
   }
 
@@ -679,14 +683,20 @@ export const createGame: CreateGame = async (host, bridge, opts = {}) => {
     backgroundColor: PALETTE.water,
     preference: 'webgl',
   });
-  app.canvas.setAttribute('aria-hidden', 'true');
-  app.canvas.style.display = 'block';
-  app.canvas.style.touchAction = 'none';
-  app.canvas.style.userSelect = 'none';
-  host.appendChild(app.canvas);
+  // Everything after init may throw (texture limits, a skin provider, a
+  // cancelled mount): never leave the renderer or its canvas behind.
+  const game = await mountGuarded(host, app, async () => {
+    throwIfCancelled(opts.signal);
+    app.canvas.setAttribute('aria-hidden', 'true');
+    app.canvas.style.display = 'block';
+    app.canvas.style.touchAction = 'none';
+    app.canvas.style.userSelect = 'none';
+    host.appendChild(app.canvas);
 
-  const skins = await loadSkins();
-  const game = new Game(app, host, bridge, ISLAND, skins, seed);
+    const skins = await loadSkins();
+    throwIfCancelled(opts.signal);
+    return new Game(app, host, bridge, ISLAND, skins, seed);
+  });
 
   if (opts.fast) app.ticker.speed = 10;
   if (opts.freeze) {

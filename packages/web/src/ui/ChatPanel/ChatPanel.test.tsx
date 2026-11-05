@@ -1,13 +1,16 @@
 import { act, screen, within } from '@testing-library/react';
+import { Profiler } from 'react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import { createAppStore } from '../../state/store.js';
 import { renderWithStore, fakeCommands } from '../../ui/testing/render.js';
 import {
+  agentId,
   applyInputs,
   callId,
   messageId,
+  spawnInputs,
   turnId,
   worldWithAgent,
 } from '../../state/testing/worldBuilder.js';
@@ -144,5 +147,91 @@ describe('ChatPanel', () => {
     renderWithStore(<ChatPanel />, { store });
     expect(screen.getByRole('textbox', { name: 'Prompt' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+  });
+
+  it('does not re-render for events that only touch other agents', () => {
+    const { world: base, id } = busyWorld();
+    const other = agentId(9);
+    const { world } = applyInputs(base, [
+      ...spawnInputs(other, 'Pebble', { seed: 9 }),
+      { type: 'turn.started', agentId: other, payload: { turnId: turnId(9) } },
+    ]);
+    const store = createAppStore({ world });
+    store.getState().ui.select(id);
+    let commits = 0;
+    renderWithStore(
+      <Profiler
+        id="chat"
+        onRender={() => {
+          commits += 1;
+        }}
+      >
+        <ChatPanel />
+      </Profiler>,
+      { store },
+    );
+    const before = commits;
+    let current = world;
+    for (let i = 0; i < 5; i += 1) {
+      const step = applyInputs(current, [
+        {
+          type: 'message.appended',
+          agentId: other,
+          payload: { messageId: messageId(90), turnId: turnId(9), role: 'agent', text: `x${i}` },
+        },
+      ]);
+      current = step.world;
+      act(() => {
+        store.getState().hub.applyEvents(step.events);
+      });
+    }
+    expect(store.getState().hub.world.messages[messageId(90)]?.text).toBe('x0x1x2x3x4');
+    expect(commits).toBe(before);
+
+    // Its own events still render.
+    const own = applyInputs(current, [
+      {
+        type: 'message.appended',
+        agentId: id,
+        payload: { messageId: messageId(3), turnId: turnId(1), role: 'agent', text: '!' },
+      },
+    ]);
+    act(() => {
+      store.getState().hub.applyEvents(own.events);
+    });
+    expect(commits).toBeGreaterThan(before);
+    expect(screen.getByText('Hello world!')).toBeInTheDocument();
+  });
+
+  it('is not a live region while streaming; announces each completed reply once', () => {
+    const { world, id } = busyWorld();
+    const store = createAppStore({ world });
+    store.getState().ui.select(id);
+    renderWithStore(<ChatPanel />, { store });
+    const transcript = screen.getByRole('list', { name: 'Transcript' });
+    expect(transcript).not.toHaveAttribute('aria-live');
+    expect(transcript.closest('[aria-live]')).toBeNull();
+    const status = screen.getByRole('status', { name: 'Latest reply' });
+    expect(status).toHaveTextContent('');
+
+    const chunk = applyInputs(world, [
+      {
+        type: 'message.appended',
+        agentId: id,
+        payload: { messageId: messageId(3), turnId: turnId(1), role: 'agent', text: '!' },
+      },
+    ]);
+    act(() => {
+      store.getState().hub.applyEvents(chunk.events);
+    });
+    expect(status).toHaveTextContent('');
+
+    const done = applyInputs(chunk.world, [
+      { type: 'message.completed', agentId: id, payload: { messageId: messageId(3) } },
+    ]);
+    act(() => {
+      store.getState().hub.applyEvents(done.events);
+    });
+    expect(status).toHaveTextContent('Hello world!');
   });
 });

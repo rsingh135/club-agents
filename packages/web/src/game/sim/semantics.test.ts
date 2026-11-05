@@ -40,6 +40,16 @@ describe('dominantToolKind', () => {
     expect(dominantToolKind(samples, 14_500)).toBe('fetch');
   });
 
+  it('lets the incumbent keep a tie', () => {
+    const samples = [
+      { kind: 'think' as const, t: 0 },
+      { kind: 'read' as const, t: 2000 },
+    ];
+    expect(dominantToolKind(samples, 4000)).toBe('think');
+    expect(dominantToolKind(samples, 4000, 4000, 'read')).toBe('read');
+    expect(dominantToolKind(samples, 4100, 4000, 'think')).toBe('read');
+  });
+
   it('pruneSamples keeps one anchor older than the window', () => {
     const samples: ToolSample[] = [
       { kind: 'read', t: 0 },
@@ -96,10 +106,27 @@ describe('deriveIntent', () => {
     );
   });
 
-  it('thought chunks send the penguin to the Lookout even without a think tool', () => {
-    const i = deriveIntent(facts({ isThinking: true }), recent, 0);
-    expect(i.zone).toBe('lookout');
-    expect(i.emote).toBe('thought');
+  it('a momentary thinking gap stays put (think pose); sustained thinking goes to the Lookout', () => {
+    const gap = deriveIntent(facts({ isThinking: true }), recent, 0);
+    expect(gap.zone).toBe('stay');
+    expect(gap.anim).toBe('think');
+    expect(gap.emote).toBe('thought');
+    const sustained = deriveIntent(
+      facts({ isThinking: true }),
+      { dominantKind: 'think', idleSince: null },
+      0,
+    );
+    expect(sustained.zone).toBe('lookout');
+    expect(sustained.emote).toBe('thought');
+  });
+
+  it('a reading agent in a thinking gap keeps reading', () => {
+    const i = deriveIntent(
+      facts({ isThinking: true }),
+      { dominantKind: 'read', idleSince: null },
+      0,
+    );
+    expect(i.zone).toBe('library');
   });
 
   it('text streaming stays put with the typing anim', () => {

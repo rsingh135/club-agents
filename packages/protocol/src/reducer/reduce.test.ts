@@ -54,7 +54,11 @@ const started = (turnId = T1, agentId = A): HubEventInput => ({
   agentId,
   payload: { turnId },
 });
-const upsert = (toolCallId = C1, turnId = T1): HubEventInput => ({
+const upsert = (
+  toolCallId = C1,
+  turnId = T1,
+  status: 'in_progress' | 'completed' = 'in_progress',
+): HubEventInput => ({
   type: 'toolCall.upserted',
   agentId: A,
   payload: {
@@ -63,20 +67,24 @@ const upsert = (toolCallId = C1, turnId = T1): HubEventInput => ({
     acpId: 'call_1',
     title: 'Edit a.ts',
     kind: 'edit',
-    status: 'in_progress',
+    status,
     locations: [{ path: '/work/a.ts' }],
     content: [],
     rawInput: { path: '/work/a.ts' },
     truncated: { rawInput: false, rawOutput: false },
   },
 });
-const requested = (permissionId = P1, toolCallId = C1): HubEventInput => ({
+const requested = (
+  permissionId = P1,
+  toolCallId = C1,
+  turnId: ReturnType<typeof fakeTurnId> | null = T1,
+): HubEventInput => ({
   type: 'permission.requested',
   agentId: A,
   payload: {
     permissionId,
     toolCallId,
-    turnId: T1,
+    turnId,
     options: [
       { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
       { optionId: 'reject', name: 'Reject', kind: 'reject_once' },
@@ -98,11 +106,32 @@ const chunk = (
   payload: { messageId, turnId: T1, role, text },
 });
 
+const ended = (
+  turnId = T1,
+  stopReason: 'end_turn' | 'cancelled' | 'error' = 'end_turn',
+): HubEventInput => ({
+  type: 'turn.ended',
+  agentId: A,
+  payload: { turnId, stopReason },
+});
+const queued = (turnId = T1): HubEventInput => ({
+  type: 'turn.queued',
+  agentId: A,
+  payload: { turnId, blocks: [{ type: 'text', text: 'go' }] },
+});
+
 const run = (...inputs: HubEventInput[]): World => {
   const { worlds } = stamp(emptyWorld(), inputs);
   const world = worlds.at(-1) ?? emptyWorld();
   expect(checkInvariants(world)).toEqual([]);
   return world;
+};
+
+/** Apply one more input to `world`, asserting the invariants still hold. */
+const step = (world: World, input: HubEventInput): World => {
+  const next = reduce(world, sequenceEvent(input, world.seq + 1, T0 + world.seq * 7));
+  expect(checkInvariants(next)).toEqual([]);
+  return next;
 };
 
 describe('reduce: sequencing', () => {
@@ -424,6 +453,47 @@ describe('reduce: turns', () => {
     expect(other.agents[A]!.status).toBe('busy');
   });
 
+  it('turn.started for an already-ended turn is ignored (ended turns are final)', () => {
+    // Short log: the queued turn is ended, then a stale start arrives.
+    const short = run(spawn(), ready(), queued(T1), ended(T1, 'cancelled'), started(T1));
+    expect(short.agents[A]!).toMatchObject({ status: 'idle', currentTurnId: null });
+    expect(short.turns[T1]).toMatchObject({ startedAt: null, stopReason: 'cancelled' });
+
+    // Long log: error closes the queued turn, the agent is revived, then the
+    // hub starts the stale turn; the later turn.ended must not be swallowed.
+    const revived = run(
+      spawn(),
+      ready(),
+      queued(T1),
+      { type: 'agent.error', agentId: A, payload: { code: 'boom', message: 'x' } },
+      spawn(),
+      ready(),
+      started(T1),
+    );
+    expect(revived.agents[A]!).toMatchObject({ status: 'idle', currentTurnId: null });
+    expect(revived.turns[T1]!.endedAt).not.toBeNull();
+    // A fresh turn still works afterwards.
+    const fresh = step(revived, started(T2));
+    expect(fresh.agents[A]!).toMatchObject({ status: 'busy', currentTurnId: T2 });
+    expect(step(fresh, ended(T2)).agents[A]!.status).toBe('idle');
+  });
+
+  it('ending a never-started turn stores cancelled (or error), never a model stop reason', () => {
+    const w = run(spawn(), ready(), queued(T1), ended(T1, 'end_turn'));
+    expect(w.turns[T1]).toMatchObject({ startedAt: null, stopReason: 'cancelled' });
+    expect(w.agents[A]!.queuedPrompts).toEqual([]);
+    const errored = run(spawn(), ready(), queued(T1), {
+      type: 'turn.ended',
+      agentId: A,
+      payload: { turnId: T1, stopReason: 'error', error: 'agent_exited' },
+    });
+    expect(errored.turns[T1]).toMatchObject({ stopReason: 'error', error: 'agent_exited' });
+    // A started turn keeps the reason the hub reported.
+    expect(run(spawn(), ready(), started(), ended(T1, 'end_turn')).turns[T1]!.stopReason).toBe(
+      'end_turn',
+    );
+  });
+
   it('turn.ended completes open messages of that turn', () => {
     const w = run(spawn(), ready(), started(), chunk('a'), chunk('b', M2, 'thought'), {
       type: 'turn.ended',
@@ -468,6 +538,31 @@ describe('reduce: messages', () => {
       ),
     );
     expect(again.messages[M1]).toBe(w.messages[M1]);
+  });
+
+  it('a completed message is final: later chunks and blocks are ignored', () => {
+    const done = run(spawn(), ready(), started(), chunk('hello'), {
+      type: 'message.completed',
+      agentId: A,
+      payload: { messageId: M1 },
+    });
+    const completedAt = done.messages[M1]!.completedAt;
+    const late = step(done, chunk(' world'));
+    expect(late.messages[M1]).toBe(done.messages[M1]);
+    expect(late.messages[M1]).toMatchObject({ text: 'hello', complete: true, completedAt });
+    const block = step(late, {
+      type: 'message.blockAdded',
+      agentId: A,
+      payload: {
+        messageId: M1,
+        turnId: T1,
+        role: 'agent',
+        block: { type: 'image', mimeType: 'image/png', data: 'AA==' },
+      },
+    });
+    expect(block.messages[M1]!.blocks).toEqual([]);
+    // Chunks for a new message id still land.
+    expect(step(block, chunk('next', M2)).messages[M2]!.text).toBe('next');
   });
 
   it('caps accumulated text at MESSAGE_TEXT_MAX_CHARS and flags truncation', () => {
@@ -554,6 +649,42 @@ describe('reduce: tool calls', () => {
     expect(completedStays.toolCalls[C1]!.status).toBe('completed');
   });
 
+  it('ignores updates and upserts whose toolCallId embeds a different agent', () => {
+    const foreign = fakeToolCallId(B, 9);
+    const base = run(spawn(), ready(), started());
+    const updated = step(base, {
+      type: 'toolCall.updated',
+      agentId: A,
+      payload: { toolCallId: foreign, patch: { status: 'completed' } },
+    });
+    expect(updated.toolCalls).toBe(base.toolCalls);
+    expect(updated.agents[A]).toBe(base.agents[A]);
+    const upserted = step(base, {
+      type: 'toolCall.upserted',
+      agentId: A,
+      payload: {
+        toolCallId: foreign,
+        turnId: T1,
+        acpId: 'call_9',
+        title: 'x',
+        kind: 'other',
+        status: 'pending',
+        locations: [],
+        content: [],
+        truncated: { rawInput: false, rawOutput: false },
+      },
+    });
+    expect(upserted.toolCalls).toBe(base.toolCalls);
+    // Even when agent B exists, A cannot create or patch B's call.
+    const both = run(spawn(), spawn(B), ready(), ready(B), started(), started(T2, B));
+    const cross = step(both, {
+      type: 'toolCall.updated',
+      agentId: A,
+      payload: { toolCallId: foreign, patch: { status: 'completed' } },
+    });
+    expect(cross.toolCalls).toBe(both.toolCalls);
+  });
+
   it('re-upsert keeps permissionId and createdAt', () => {
     const w = run(spawn(), ready(), started(), upsert(), requested(), upsert());
     expect(w.toolCalls[C1]!.permissionId).toBe(P1);
@@ -602,7 +733,7 @@ describe('reduce: permissions', () => {
     });
   });
 
-  it('resolving twice or resolving an unknown id is a no-op; a newer request replaces the older one on the call', () => {
+  it('resolving twice or resolving an unknown id is a no-op; a newer request takes over the call link but the older one is kept', () => {
     const w = run(spawn(), ready(), started(), upsert(), requested(), resolved());
     const again = reduce(
       w,
@@ -626,8 +757,71 @@ describe('reduce: permissions', () => {
       resolved(),
       requested(P2),
     );
-    expect(replaced.permissions[P1]).toBeUndefined();
+    expect(replaced.permissions[P1]).toMatchObject({ state: 'resolved', toolCallId: C1 });
+    expect(replaced.permissions[P2]).toMatchObject({ state: 'pending', toolCallId: C1 });
     expect(replaced.toolCalls[C1]!.permissionId).toBe(P2);
+  });
+
+  it('a second request on a call with a pending one keeps both pending until each is answered', () => {
+    // The hub still awaits an answer to P1, so the world must neither drop nor
+    // auto-resolve it; the UI answers both.
+    const both = run(spawn(), ready(), started(), upsert(), requested(P1), requested(P2));
+    expect(both.permissions[P1]).toMatchObject({ state: 'pending', toolCallId: C1 });
+    expect(both.permissions[P2]).toMatchObject({ state: 'pending', toolCallId: C1 });
+    expect(both.toolCalls[C1]!.permissionId).toBe(P2);
+    expect(both.agents[A]!.status).toBe('awaiting_permission');
+    const one = step(both, resolved(P2));
+    expect(one.agents[A]!.status).toBe('awaiting_permission');
+    const done = step(one, resolved(P1));
+    expect(done.agents[A]!.status).toBe('busy');
+    expect(done.permissions[P1]).toMatchObject({
+      decision: { type: 'selected', optionId: 'allow' },
+    });
+  });
+
+  it('a pending request belongs to the current turn whatever turnId its payload carried', () => {
+    const w = run(spawn(), ready(), started(T2), upsert(C1, T1), requested(P1, C1, T1));
+    expect(w.permissions[P1]!.turnId).toBe(T2);
+    const nullTurn = run(spawn(), ready(), started(T2), upsert(C1, T1), requested(P1, C1, null));
+    expect(nullTurn.permissions[P1]!.turnId).toBe(T2);
+    // While not admissible (stored cancelled) the payload's turnId is kept as history.
+    const idle = run(spawn(), ready(), upsert(C1, T1), requested(P1, C1, T1));
+    expect(idle.permissions[P1]).toMatchObject({ state: 'resolved', turnId: T1 });
+  });
+
+  it('turn.ended and turn.cancelRequested settle every pending request of the agent, not just those tagged with the turn', () => {
+    const stale = run(spawn(), ready(), started(T2), upsert(C1, T1), requested(P1, C1, T1));
+    expect(stale.agents[A]!.status).toBe('awaiting_permission');
+    const endedWorld = step(stale, ended(T2));
+    expect(endedWorld.agents[A]!).toMatchObject({ status: 'idle', currentTurnId: null });
+    expect(endedWorld.permissions[P1]).toMatchObject({
+      state: 'resolved',
+      decision: { type: 'cancelled', reason: 'turn_cancelled' },
+    });
+    // The next turn is not stuck behind a ghost request.
+    const next = step(step(step(endedWorld, started(fakeTurnId(3))), upsert(C2, fakeTurnId(3))), {
+      ...requested(P2, C2, fakeTurnId(3)),
+    });
+    expect(next.agents[A]!.status).toBe('awaiting_permission');
+    expect(step(next, resolved(P2)).agents[A]!.status).toBe('busy');
+
+    const cancelled = step(stale, {
+      type: 'turn.cancelRequested',
+      agentId: A,
+      payload: { turnId: T2 },
+    });
+    expect(cancelled.agents[A]!.status).toBe('cancelling');
+    expect(cancelled.permissions[P1]!.state).toBe('resolved');
+  });
+
+  it('ignores a request whose toolCallId embeds another agent', () => {
+    const foreign = fakeToolCallId(B, 1);
+    const w = run(spawn(), ready(), started(), {
+      ...requested(P1, foreign),
+    });
+    expect(w.permissions[P1]).toBeUndefined();
+    expect(w.toolCalls[foreign]).toBeUndefined();
+    expect(w.agents[A]!.status).toBe('busy');
   });
 });
 
@@ -687,9 +881,9 @@ describe('reduce: pruning', () => {
       started(),
       upsert(C1),
       requested(P1, C1),
-      upsert(C2),
-      upsert(fakeToolCallId(A, 3)),
-      upsert(fakeToolCallId(A, 4)),
+      upsert(C2, T1, 'completed'),
+      upsert(fakeToolCallId(A, 3), T1, 'completed'),
+      upsert(fakeToolCallId(A, 4), T1, 'completed'),
     ]);
     expect(w.agents[A]!.toolCallIds).toEqual([C1, fakeToolCallId(A, 4)]);
     expect(w.permissions[P1]!.state).toBe('pending');
@@ -697,14 +891,60 @@ describe('reduce: pruning', () => {
       spawn(),
       ready(),
       started(),
-      upsert(C1),
+      upsert(C1, T1, 'completed'),
       requested(P1, C1),
       resolved(P1),
-      upsert(C2),
-      upsert(fakeToolCallId(A, 3)),
+      requested(P2, C1),
+      resolved(P2),
+      upsert(C2, T1, 'completed'),
+      upsert(fakeToolCallId(A, 3), T1, 'completed'),
     ]);
     expect(w2.agents[A]!.toolCallIds).toEqual([C2, fakeToolCallId(A, 3)]);
+    // Every (resolved) request of the pruned call goes with it, not just the linked one.
     expect(w2.permissions[P1]).toBeUndefined();
+    expect(w2.permissions[P2]).toBeUndefined();
+  });
+
+  it('protects running tool calls of the current turn so a later update cannot resurrect a stub', () => {
+    const C3 = fakeToolCallId(A, 3);
+    const w = fold([spawn(), ready(), started(), upsert(C1), upsert(C2), upsert(C3)]);
+    // All three are running in the current turn: none may be pruned yet.
+    expect(w.agents[A]!.toolCallIds).toEqual([C1, C2, C3]);
+    expect(w.toolCalls[C1]).toMatchObject({ title: 'Edit a.ts', status: 'in_progress' });
+    const updated = reduce(
+      w,
+      sequenceEvent(
+        {
+          type: 'toolCall.updated',
+          agentId: A,
+          payload: { toolCallId: C1, patch: { status: 'completed' } },
+        },
+        w.seq + 1,
+        2000,
+      ),
+      { bounds },
+    );
+    expect(checkInvariants(updated, bounds)).toEqual([]);
+    // The patch landed on the real record; now finished, C1 is the oldest
+    // unprotected call and is pruned — it is never re-created as a stub.
+    expect(updated.agents[A]!.toolCallIds).toEqual([C2, C3]);
+    expect(Object.values(updated.toolCalls).map((c) => c.title)).not.toContain('Unknown tool call');
+    // Once the turn ends, its leftover running calls are no longer protected.
+    const idle = reduce(w, sequenceEvent(ended(T1), w.seq + 1, 2000), { bounds });
+    expect(checkInvariants(idle, bounds)).toEqual([]);
+    expect(idle.agents[A]!.toolCallIds).toEqual([C2, C3]);
+    // Running calls of an earlier turn are not protected either.
+    const stale = fold([
+      spawn(),
+      ready(),
+      started(),
+      upsert(C1),
+      ended(T1),
+      started(T2),
+      upsert(C2, T2),
+      upsert(C3, T2),
+    ]);
+    expect(stale.agents[A]!.toolCallIds).toEqual([C2, C3]);
   });
 
   it('protects the current and queued turns, pruning the oldest ended ones', () => {

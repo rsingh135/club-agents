@@ -9,6 +9,7 @@ import {
   sequenceEvent,
   toolCallId,
   type AgentId,
+  type AgentStatus,
   type HubCommand,
   type HubCommandResult,
   type HubEventInput,
@@ -39,6 +40,15 @@ interface Script {
   resume: (() => void) | null;
 }
 
+/** Mirrors the hub: prompts are accepted (queued) in all of these. */
+const PROMPTABLE: ReadonlySet<AgentStatus> = new Set([
+  'starting',
+  'idle',
+  'busy',
+  'awaiting_permission',
+  'cancelling',
+]);
+
 const COLORS = [0x4f8ef7, 0xf7a84f, 0x7bd389, 0xc77dff, 0xff7b7b, 0x5fd3d3];
 
 export class FixtureHub implements CommandSender {
@@ -51,6 +61,8 @@ export class FixtureHub implements CommandSender {
   private readonly script: FixtureScript;
   private readonly timers = new Set<unknown>();
   private readonly turnScripts = new Map<AgentId, Script>();
+  /** Prompts accepted but not started yet, per agent, in order. */
+  private readonly queues = new Map<AgentId, Array<{ turnId: TurnId; text: string }>>();
   private seq: number;
   private disposed = false;
 
@@ -168,12 +180,13 @@ export class FixtureHub implements CommandSender {
               },
             },
           ]);
+          this.startQueued(agentId);
         });
         return { agentId };
       }
       case 'agent.prompt': {
         const agent = agentOf(cmd.agentId);
-        if (agent.status !== 'idle' && agent.status !== 'busy') {
+        if (!PROMPTABLE.has(agent.status)) {
           return fail('invalid_state', `agent is ${agent.status}`);
         }
         const turnId = newId('tn');
@@ -183,7 +196,12 @@ export class FixtureHub implements CommandSender {
         this.emit([
           { type: 'turn.queued', agentId: cmd.agentId, payload: { turnId, blocks: cmd.blocks } },
         ]);
-        if (agent.status === 'idle') this.runTurn(cmd.agentId, turnId, text);
+        const queue = this.queues.get(cmd.agentId) ?? [];
+        queue.push({ turnId, text });
+        this.queues.set(cmd.agentId, queue);
+        // Like the hub: start now when idle, otherwise when the agent is ready
+        // or the running turn ends.
+        if (agent.status === 'idle') this.startQueued(cmd.agentId);
         return { turnId };
       }
       case 'agent.cancel': {
@@ -201,12 +219,14 @@ export class FixtureHub implements CommandSender {
               payload: { turnId, stopReason: 'cancelled' },
             },
           ]);
+          this.startQueued(cmd.agentId);
         });
         return {};
       }
       case 'agent.stop': {
         agentOf(cmd.agentId);
         this.abortScript(cmd.agentId);
+        this.queues.delete(cmd.agentId);
         this.emit([{ type: 'agent.stopRequested', agentId: cmd.agentId, payload: {} }]);
         this.after(700, () => {
           this.settlePermissions(cmd.agentId, 'agent_exited');
@@ -243,6 +263,7 @@ export class FixtureHub implements CommandSender {
               payload: { sessionId: `sess-r${agent.restartCount + 1}`, caps: agent.caps },
             },
           ]);
+          this.startQueued(cmd.agentId);
         });
         return {};
       }
@@ -352,6 +373,7 @@ export class FixtureHub implements CommandSender {
         { type: 'message.completed', agentId, payload: { messageId } },
         { type: 'turn.ended', agentId, payload: { turnId, stopReason: 'end_turn' } },
       ]);
+      this.startQueued(agentId);
     });
   }
 
@@ -550,11 +572,12 @@ export class FixtureHub implements CommandSender {
     next();
   }
 
+  /** Start the next queued prompt unless a scripted turn is already running. */
   private startQueued(agentId: AgentId): void {
-    const agent = this.store.getState().hub.world.agents[agentId];
-    const queued = agent?.queuedPrompts[0];
-    if (!agent || queued === undefined) return;
-    this.runTurn(agentId, queued, 'queued prompt');
+    if (this.turnScripts.has(agentId)) return;
+    const next = this.queues.get(agentId)?.shift();
+    if (next === undefined) return;
+    this.runTurn(agentId, next.turnId, next.text);
   }
 
   private abortScript(agentId: AgentId): void {

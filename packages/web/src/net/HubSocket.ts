@@ -90,6 +90,11 @@ export class HubSocket {
   private nextSeq: number | null = null;
   /** Set after a seq gap: the next `hello` asks for a full snapshot. */
   private forceSnapshot = false;
+  /**
+   * Set by `resync()`: the close it triggers reconnects with no delay. Consumed
+   * by that one close, so later failures fall back to normal backoff.
+   */
+  private immediateRetry = false;
   /** `hello.afterSeq` of the connection in flight (to interpret `welcome`). */
   private helloAfterSeq: number | null = null;
 
@@ -179,14 +184,18 @@ export class HubSocket {
   }
 
   /** Drop the connection and come back asking for a fresh snapshot. */
-  resync(): void {
+  resync(reason = 'seq gap'): void {
     this.forceSnapshot = true;
     this.batcher.clear();
     const ws = this.ws;
     if (ws) {
-      // Closing triggers `onclose`, which reconnects with no delay.
+      // Nothing more from this socket may touch the world: frames already in
+      // flight belong to the stream we just decided not to trust.
+      ws.onmessage = null;
+      // Closing triggers `onclose`, which reconnects once with no delay.
       this.attempt = 0;
-      ws.close(4000, 'seq gap');
+      this.immediateRetry = true;
+      ws.close(4000, reason);
     } else if (!this.stopped) {
       this.scheduleReconnect(0);
     }
@@ -271,7 +280,18 @@ export class HubSocket {
         }
         this.attempt = 0;
         const afterSeq = this.helloAfterSeq;
-        const caughtUp = afterSeq !== null && afterSeq >= frame.headSeq;
+        const knownHub = hub.connection.hubId;
+        if (afterSeq !== null && knownHub !== null && frame.hubId !== knownHub) {
+          // A different hub (e.g. restarted with a fresh database): its seqs
+          // number a different event log, so a delta cannot continue our world.
+          this.log('hub identity changed; resyncing', { was: knownHub, now: frame.hubId });
+          this.resync('hub changed');
+          return;
+        }
+        // Exactly caught up: no frame follows until something new happens. A
+        // client ahead of the hub (`afterSeq > headSeq`) gets a snapshot, so it
+        // stays `syncing` until that lands.
+        const caughtUp = afterSeq !== null && afterSeq === frame.headSeq;
         if (afterSeq !== null && caughtUp) this.nextSeq = afterSeq + 1;
         hub.setConnection({
           status: caughtUp ? 'open' : 'syncing',
@@ -359,7 +379,9 @@ export class HubSocket {
     }
     this.attempt += 1;
     hub.setConnection({ status: 'reconnecting', attempt: this.attempt });
-    this.scheduleReconnect(this.forceSnapshot ? 0 : backoffDelay(this.attempt, this.backoff));
+    const immediate = this.immediateRetry;
+    this.immediateRetry = false;
+    this.scheduleReconnect(immediate ? 0 : backoffDelay(this.attempt, this.backoff));
   }
 
   private scheduleReconnect(delayMs: number): void {

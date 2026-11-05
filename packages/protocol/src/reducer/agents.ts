@@ -304,7 +304,14 @@ export function onTurnStarted(world: World, event: HubEventOf<'turn.started'>): 
   if (!agent || !hasEdge(agent.status, 'turn.started')) return world;
   const { turnId } = event.payload;
   const existing = world.turns[turnId];
-  if (existing && (existing.agentId !== agent.id || existing.startedAt !== null)) return world;
+  // Ended turns are final (see `onTurnEnded`): a stale `turn.started` for one
+  // must not make the agent busy on a turn that can never end again.
+  if (
+    existing &&
+    (existing.agentId !== agent.id || existing.startedAt !== null || existing.endedAt !== null)
+  ) {
+    return world;
+  }
   const turn: Turn = existing
     ? { ...existing, startedAt: event.ts }
     : {
@@ -331,13 +338,9 @@ export function onTurnCancelRequested(
   const agent = world.agents[event.agentId];
   if (agent?.currentTurnId !== event.payload.turnId) return world;
   if (!hasEdge(agent.status, 'turn.cancelRequested')) return world;
-  const next = settlePendingPermissions(
-    world,
-    agent.id,
-    'turn_cancelled',
-    event.ts,
-    agent.currentTurnId,
-  );
+  // Agent-scoped on purpose: a pending request can only belong to the turn
+  // being cancelled, whatever `turnId` its payload carried.
+  const next = settlePendingPermissions(world, agent.id, 'turn_cancelled', event.ts);
   return putAgent(
     next,
     setStatus(agent, transition(agent.status, 'turn.cancelRequested'), event.ts),
@@ -349,14 +352,20 @@ export function onTurnEnded(world: World, event: HubEventOf<'turn.ended'>): Worl
   const { turnId, stopReason, error } = event.payload;
   const turn = world.turns[turnId];
   if (!agent || turn?.agentId !== agent.id || turn.endedAt !== null) return world;
+  // A turn that never ran cannot have been stopped by the model; it was
+  // dropped from the queue, so only `cancelled`/`error` make sense there.
+  const stored: StopReason =
+    turn.startedAt === null && stopReason !== 'error' ? 'cancelled' : stopReason;
   let next = putTurn(world, {
     ...turn,
     endedAt: event.ts,
-    stopReason,
+    stopReason: stored,
     ...(error !== undefined && { error }),
   });
   if (agent.currentTurnId === turnId) {
-    next = settlePendingPermissions(next, agent.id, 'turn_cancelled', event.ts, turnId);
+    // Agent-scoped: every pending request belongs to the turn that just closed,
+    // even one whose payload carried a stale or null `turnId`.
+    next = settlePendingPermissions(next, agent.id, 'turn_cancelled', event.ts);
     next = completeTurnMessages(next, agent.id, turnId, event.ts);
     if (stopReason === 'cancelled' || stopReason === 'error') {
       next = cancelLiveToolCalls(next, agent, turnId, event.ts);

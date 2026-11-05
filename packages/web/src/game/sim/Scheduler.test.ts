@@ -5,6 +5,7 @@ import { ISLAND } from '../maps/island.js';
 
 import { dist, type Point } from './geometry.js';
 import {
+  ARRIVE_PX,
   EMOTE_HOLD_MS,
   EMOTE_MIN_MS,
   EmoteQueue,
@@ -262,5 +263,99 @@ describe('Scheduler first sight (tools)', () => {
     const h = new Harness();
     const d = get(h.tick([facts({ activeToolKind: 'execute' })]), 'ag_1');
     expect(d.zone).toBe('boiler_room');
+  });
+});
+
+describe('Scheduler review regressions', () => {
+  it('thinking gaps between tool calls do not flip a reading penguin to the Lookout', () => {
+    const h = new Harness();
+    const reading = facts({ activeToolKind: 'read' });
+    const gap = facts({ isThinking: true });
+    h.run([reading], 4000);
+    expect(get(h.tick([reading]), 'ag_1').zone).toBe('library');
+    for (let cycle = 0; cycle < 10; cycle += 1) {
+      for (let t = 0; t < 2000; t += 100)
+        expect(get(h.tick([reading], 100), 'ag_1').zone).toBe('library');
+      for (let t = 0; t < 1500; t += 100) {
+        const d = get(h.tick([gap], 100), 'ag_1');
+        expect(d.zone).toBe('library');
+      }
+    }
+    // Sustained thinking still wins the window and reaches the Lookout.
+    expect(get(h.run([gap], 6000), 'ag_1').zone).toBe('lookout');
+  });
+
+  it('overflow permission penguins far away keep a stable Gate target', () => {
+    const h = new Harness();
+    const list = Array.from({ length: 8 }, (_, i) =>
+      facts({ id: `ag_${i}`, seed: i + 1, status: 'awaiting_permission' }),
+    );
+    for (const f of list) h.positions.set(f.id, { x: 200, y: 200 });
+    const first = h.tick(list);
+    const second = h.tick(list);
+    const third = h.run(list, 1000);
+    for (const f of list) {
+      const target = get(first, f.id).target;
+      expect(target).not.toBeNull();
+      expect(get(second, f.id).target).toEqual(target);
+      expect(get(third, f.id).target).toEqual(target);
+    }
+  });
+
+  it('after approval the penguin stops following the player', () => {
+    const h = new Harness();
+    h.positions.set('ag_1', { x: 1200, y: 600 });
+    const asked = get(h.tick([facts({ status: 'awaiting_permission' })]), 'ag_1');
+    expect(asked.target).not.toBeNull();
+    const approved = facts({ status: 'busy', isTyping: true });
+    const a = get(h.tick([approved]), 'ag_1');
+    h.player = { x: PLAYER.x + 300, y: PLAYER.y };
+    const b = get(h.run([approved], 2000), 'ag_1');
+    expect(b.target).toEqual(a.target);
+    expect(b.target).toEqual(asked.target);
+
+    // The next request approaches the player again.
+    const again = get(h.tick([facts({ status: 'awaiting_permission' })]), 'ag_1');
+    if (!again.target) throw new Error('expected a target');
+    expect(dist(again.target, h.player)).toBeCloseTo(PERMISSION_STANDOFF_PX, 0);
+  });
+
+  it('alternating tools do not turn a walking penguin around between far zones', () => {
+    const h = new Harness();
+    const reading = facts({ activeToolKind: 'read' });
+    const editing = facts({ activeToolKind: 'edit' });
+    h.positions.set('ag_1', { x: 1800, y: 1000 }); // nowhere near the Library
+    const d = get(h.tick([reading]), 'ag_1');
+    expect(d.zone).toBe('library');
+    if (!d.target) throw new Error('expected a target');
+    // read/edit alternate every 3.5s: edit dominates now and then, dwell from
+    // the decision is long satisfied, but the penguin has not arrived (and the
+    // MAX_WALK_MS safety cap is not reached within these 21s).
+    for (let cycle = 0; cycle < 3; cycle += 1) {
+      for (let t = 0; t < 3500; t += 100)
+        expect(get(h.tick([editing], 100), 'ag_1').zone).toBe('library');
+      for (let t = 0; t < 3500; t += 100)
+        expect(get(h.tick([reading], 100), 'ag_1').zone).toBe('library');
+    }
+    // Once there, dwell runs from arrival and the next edit stretch may move it.
+    h.positions.set('ag_1', { x: d.target.x + ARRIVE_PX / 2, y: d.target.y });
+    expect(get(h.run([reading], 3000), 'ag_1').zone).toBe('library');
+    expect(get(h.run([editing], 3500), 'ag_1').zone).toBe('workshop');
+  });
+
+  it('a clear switch of activity may re-route a walking penguin', () => {
+    const h = new Harness();
+    h.positions.set('ag_1', { x: 1800, y: 1000 });
+    expect(get(h.run([facts({ activeToolKind: 'read' })], 1000), 'ag_1').zone).toBe('library');
+    const late = get(h.run([facts({ activeToolKind: 'edit' })], 4000), 'ag_1');
+    expect(late.zone).toBe('workshop');
+  });
+
+  it('an idle penguin still walking to the Plaza may divert to work', () => {
+    const h = new Harness();
+    h.positions.set('ag_1', { x: 1800, y: 1000 });
+    expect(get(h.tick([facts({ status: 'idle' })]), 'ag_1').zone).toBe('plaza');
+    h.run([facts({ status: 'idle' })], 3000);
+    expect(get(h.run([facts({ activeToolKind: 'read' })], 3000), 'ag_1').zone).toBe('library');
   });
 });

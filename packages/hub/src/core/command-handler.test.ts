@@ -11,7 +11,11 @@ const shutdown: HubCommand = { type: 'hub.shutdown' };
 function setup(executor: (cmd: HubCommand) => Promise<JsonValue>, lruSize = 1000) {
   const db = HubDatabase.open(':memory:');
   const exec = vi.fn(executor);
-  const handler = new CommandHandler(db, (cmd) => exec(cmd), { lruSize, now: () => 1 });
+  // Fully serialised executor (the whole body inside ctx.serial, entered synchronously).
+  const handler = new CommandHandler(db, (cmd, ctx) => ctx.serial(() => exec(cmd)), {
+    lruSize,
+    now: () => 1,
+  });
   return { db, exec, handler };
 }
 
@@ -115,6 +119,36 @@ describe('CommandHandler', () => {
       'start:hub.shutdown',
       'end:hub.shutdown',
     ]);
+  });
+
+  it('work outside ctx.serial does not block other commands; serial tails stay ordered', async () => {
+    const db = HubDatabase.open(':memory:');
+    const order: string[] = [];
+    let releaseSlow: () => void = () => undefined;
+    const slowIo = new Promise<void>((r) => {
+      releaseSlow = r;
+    });
+    const handler = new CommandHandler(db, async (cmd, ctx) => {
+      if (cmd.type === 'kinds.refresh') {
+        // e.g. a download / registry fetch / adapter request that never ends quickly
+        await slowIo;
+        return ctx.serial(() => {
+          order.push('refresh:commit');
+          return {};
+        });
+      }
+      return ctx.serial(() => {
+        order.push(`${cmd.type}:commit`);
+        return {};
+      });
+    });
+    const slow = handler.handle('c1', refresh);
+    // The stuck command does not hold up the next one.
+    expect(await handler.handle('c2', shutdown)).toEqual({ type: 'ack', result: {} });
+    expect(order).toEqual(['hub.shutdown:commit']);
+    releaseSlow();
+    expect(await slow).toEqual({ type: 'ack', result: {} });
+    expect(order).toEqual(['hub.shutdown:commit', 'refresh:commit']);
   });
 
   it('a failing command does not block the queue', async () => {

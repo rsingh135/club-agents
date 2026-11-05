@@ -108,5 +108,11 @@ export interface GameApi {
 export type CreateGame = (
   host: HTMLElement,
   bridge: GameBridge,
-  opts?: { fast?: boolean; freeze?: boolean; seed?: number },
+  opts?: {
+    fast?: boolean;
+    freeze?: boolean;
+    seed?: number;
+    /** Aborting tears down whatever was built so far and rejects. */
+    signal?: AbortSignal;
+  },
 ) => Promise<GameApi>;

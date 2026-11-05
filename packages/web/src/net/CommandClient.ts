@@ -1,8 +1,14 @@
 /**
  * Request/response over the event socket: every command gets a UUID
  * `commandId`, resolves on `ack` (result validated against the per-command
- * schema) and rejects on `err`, timeout (30s) or disconnect. Pending commands
- * are mirrored into `ui.pendingCommands` for spinners and tests.
+ * schema) and rejects on `err` or disconnect. Pending commands are mirrored
+ * into `ui.pendingCommands` for spinners and tests.
+ *
+ * A slow hub is not a failed command: some commands legitimately take long
+ * (`agent.spawn` may download an agent first). After `slowAfterMs` the user
+ * gets a "still waiting" warning and the command stays pending, so the UI keeps
+ * its spinner instead of inviting a duplicate retry. Only after `timeoutMs`
+ * does it reject with `timeout`, and that error says the outcome is unknown.
  */
 import {
   HubCommandResultSchemas,
@@ -43,6 +49,9 @@ export interface CommandTransport {
 
 export interface CommandClientOptions {
   readonly store: AppStore;
+  /** When to warn that the hub is slow (the command stays pending). */
+  readonly slowAfterMs?: number;
+  /** When to give up and reject with `timeout` (outcome unknown). */
   readonly timeoutMs?: number;
   readonly now?: () => number;
   readonly randomUUID?: () => string;
@@ -50,18 +59,22 @@ export interface CommandClientOptions {
   readonly clearTimeout?: (handle: unknown) => void;
 }
 
-export const COMMAND_TIMEOUT_MS = 30_000;
+export const COMMAND_SLOW_MS = 30_000;
+export const COMMAND_TIMEOUT_MS = 10 * 60_000;
 
 interface Pending {
   readonly cmd: HubCommand;
   readonly resolve: (result: unknown) => void;
   readonly reject: (error: CommandError) => void;
-  readonly timer: unknown;
+  readonly timers: readonly unknown[];
+  /** The "still waiting" toast, dismissed when the command settles. */
+  slowToastId: string | null;
 }
 
 export class CommandClient implements CommandSender {
   private readonly transport: CommandTransport;
   private readonly store: AppStore;
+  private readonly slowAfterMs: number;
   private readonly timeoutMs: number;
   private readonly now: () => number;
   private readonly randomUUID: () => string;
@@ -74,6 +87,7 @@ export class CommandClient implements CommandSender {
     this.transport = transport;
     this.store = options.store;
     this.timeoutMs = options.timeoutMs ?? COMMAND_TIMEOUT_MS;
+    this.slowAfterMs = Math.min(options.slowAfterMs ?? COMMAND_SLOW_MS, this.timeoutMs);
     this.now = options.now ?? Date.now;
     this.randomUUID = options.randomUUID ?? (() => crypto.randomUUID());
     this.setTimeoutFn = options.setTimeout ?? ((fn, ms) => setTimeout(fn, ms));
@@ -103,9 +117,16 @@ export class CommandClient implements CommandSender {
         reject(new CommandError('not_connected', 'not connected to the hub', commandId));
         return;
       }
-      const timer = this.setTimeoutFn(() => {
+      const slowTimer = this.setTimeoutFn(() => {
+        this.onSlow(commandId);
+      }, this.slowAfterMs);
+      const giveUpTimer = this.setTimeoutFn(() => {
         this.settle(commandId)?.reject(
-          new CommandError('timeout', `no answer after ${this.timeoutMs}ms`, commandId),
+          new CommandError(
+            'timeout',
+            `no answer after ${Math.round(this.timeoutMs / 1000)}s; it may still complete`,
+            commandId,
+          ),
         );
       }, this.timeoutMs);
       this.pending.set(commandId, {
@@ -114,7 +135,8 @@ export class CommandClient implements CommandSender {
           resolve(result as HubCommandResult<C['type']>);
         },
         reject,
-        timer,
+        timers: [slowTimer, giveUpTimer],
+        slowToastId: null,
       });
       this.store.getState().ui.commandStarted({
         commandId,
@@ -151,13 +173,25 @@ export class CommandClient implements CommandSender {
     }
   }
 
-  /** Remove and return a pending entry, clearing its timer and store record. */
+  private onSlow(commandId: string): void {
+    const pending = this.pending.get(commandId);
+    if (pending?.slowToastId !== null) return;
+    pending.slowToastId = this.store.getState().ui.pushToast({
+      level: 'warning',
+      title: 'Still waiting for the hub…',
+      detail: `${pending.cmd.type} is taking a while; it may still be working (e.g. installing an agent).`,
+    });
+  }
+
+  /** Remove and return a pending entry, clearing its timers and store record. */
   private settle(commandId: string): Pending | undefined {
     const pending = this.pending.get(commandId);
     if (!pending) return undefined;
     this.pending.delete(commandId);
-    this.clearTimeoutFn(pending.timer);
-    this.store.getState().ui.commandFinished(commandId);
+    for (const timer of pending.timers) this.clearTimeoutFn(timer);
+    const ui = this.store.getState().ui;
+    ui.commandFinished(commandId);
+    if (pending.slowToastId !== null) ui.dismissToast(pending.slowToastId);
     return pending;
   }
 

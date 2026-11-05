@@ -4,8 +4,10 @@
  * - prompt: one `session/prompt` in flight (the manager queues above); every
  *   update until the response is tagged with that turn, later ones with `null`.
  * - cancel: `session/cancel`, pending permissions settled `turn_cancelled`,
- *   and a {@link DEFAULT_CANCEL_ESCALATION_MS} timer that escalates to `stop`
- *   when the agent never answers the prompt.
+ *   permission requests that arrive after it are answered `cancelled` at once
+ *   (ACP: the client MUST), and a {@link DEFAULT_CANCEL_ESCALATION_MS} timer
+ *   escalates to `stop` when the agent never answers the prompt. An escalated
+ *   stop is reported as an error notice + `agent.exited{intended:false}`.
  * - stop: cancel → `session/close` (when advertised) → close stdin → SIGTERM
  *   → SIGKILL within `graceMs`; ends with `agent.exited{intended:true}`.
  * - crash: process exit (or ACP stream close) while not intended →
@@ -15,11 +17,16 @@
  *   SDK's strict router sees them, so unknown variants become `agent.notice`
  *   instead of being dropped, and updates are applied in arrival order.
  *   While `replaying` (`session/load`) they are dropped: the history is
- *   already in the event log.
+ *   already in the event log. Replay ends in stream order, when the
+ *   `session/load` response passes the tap, so live updates that follow it in
+ *   the same read are kept.
+ * - exit: the handle drains what the agent wrote before dying (bounded by
+ *   {@link EXIT_DRAIN_MS}) before it settles the turn and reports the exit.
  */
 import {
   client,
   methods,
+  RequestError,
   type AnyMessage,
   type ClientConnection,
   type ClientContext,
@@ -64,6 +71,10 @@ import {
 export const DEFAULT_CANCEL_ESCALATION_MS = 10_000;
 export const DEFAULT_CLOSE_TIMEOUT_MS = 2_000;
 export const DEFAULT_ESCALATION_GRACE_MS = 2_000;
+/** Upper bound for the `session/cancel` notification during `stop` (the write may be stuck). */
+export const STOP_CANCEL_TIMEOUT_MS = 500;
+/** How long an exit waits for already-written stdout to be processed. */
+export const EXIT_DRAIN_MS = 500;
 
 const NO_CAPS: AgentCaps = {
   prompt: false,
@@ -107,8 +118,21 @@ interface InFlightTurn {
   readonly resolve: (outcome: TurnOutcome) => void;
 }
 
-/** Divert `session/update` notifications to `onUpdate`; everything else flows to the SDK. */
-export function tapSessionUpdates(stream: Stream, onUpdate: (params: unknown) => void): Stream {
+/** A JSON-RPC response (to one of our requests): has an `id`, no `method`. */
+export function isResponse(message: AnyMessage): boolean {
+  return 'id' in message && !('method' in message);
+}
+
+/**
+ * Divert `session/update` notifications to `onUpdate`; everything else flows
+ * to the SDK. `onOther` sees every other message, in stream order, just
+ * before the SDK does.
+ */
+export function tapSessionUpdates(
+  stream: Stream,
+  onUpdate: (params: unknown) => void,
+  onOther?: (message: AnyMessage) => void,
+): Stream {
   const readable = stream.readable.pipeThrough(
     new TransformStream<AnyMessage, AnyMessage>({
       transform(message, controller) {
@@ -120,6 +144,7 @@ export function tapSessionUpdates(stream: Stream, onUpdate: (params: unknown) =>
           onUpdate(message.params);
           return;
         }
+        onOther?.(message);
         controller.enqueue(message);
       },
     }),
@@ -164,9 +189,24 @@ export function toAcpContentBlock(block: ContentBlock): AcpContentBlock {
   }
 }
 
-export function toStopReason(value: unknown): StopReason {
+/** Stop reasons ACP defines for a `session/prompt` response. */
+export const ACP_STOP_REASONS: ReadonlySet<StopReason> = new Set<StopReason>([
+  'end_turn',
+  'max_tokens',
+  'max_turn_requests',
+  'refusal',
+  'cancelled',
+]);
+
+/** `session/prompt` response `stopReason` → turn outcome; anything unexpected is an error, not a success. */
+export function toTurnOutcome(value: unknown): TurnOutcome {
   const parsed = StopReasonSchema.safeParse(value);
-  return parsed.success ? parsed.data : 'end_turn';
+  if (parsed.success && ACP_STOP_REASONS.has(parsed.data)) return { stopReason: parsed.data };
+  const shown = value === undefined ? 'undefined' : JSON.stringify(value);
+  return {
+    stopReason: 'error',
+    error: `agent ended the turn with an unknown stopReason: ${shown}`,
+  };
 }
 
 function errorMessage(error: unknown): string {
@@ -200,6 +240,10 @@ export class AcpHandle implements AgentHandle {
   private intended = false;
   private exitState: ProcessExit | null = null;
   private turn: InFlightTurn | null = null;
+  /** `session/cancel` was sent for the in-flight turn: later permission requests are answered `cancelled`. */
+  private cancelRequested = false;
+  /** The agent ignored `session/cancel` and was stopped for it (reported as not intended). */
+  private escalated = false;
   private escalation: ReturnType<typeof setTimeout> | null = null;
   private stopping: Promise<void> | null = null;
 
@@ -220,7 +264,8 @@ export class AcpHandle implements AgentHandle {
     this.permissions = new PendingPermissions((permissionId, decision) => {
       this.emit({ type: 'permission.resolved', payload: { permissionId, decision } });
     });
-    this.exitHandled = this.process.exited.then((exit) => {
+    this.exitHandled = this.process.exited.then(async (exit) => {
+      await this.drain();
       this.onExit(exit);
     });
   }
@@ -242,9 +287,17 @@ export class AcpHandle implements AgentHandle {
     if (this.fsCaps.write) {
       app.onRequest(methods.client.fs.writeTextFile, ({ params }) => this.fs.writeTextFile(params));
     }
-    const stream = tapSessionUpdates(this.process.stream, (params) => {
-      this.onSessionUpdate(params);
-    });
+    const stream = tapSessionUpdates(
+      this.process.stream,
+      (params) => {
+        this.onSessionUpdate(params);
+      },
+      (message) => {
+        // The only request outstanding while replaying is `session/load`: its
+        // response ends the replay exactly where it sits in the stream.
+        if (this.replaying && isResponse(message)) this.replaying = false;
+      },
+    );
     const conn = app.connect(stream);
     this.conn = conn;
     void conn.closed.then(
@@ -335,11 +388,14 @@ export class AcpHandle implements AgentHandle {
   }
 
   prompt(turnId: TurnId, blocks: readonly ContentBlock[]): Promise<TurnOutcome> {
-    if (this.exitState !== null) return Promise.reject(new Error('agent process has exited'));
+    if (this.exitState !== null || this.process.hasExited) {
+      return Promise.reject(new Error('agent process has exited'));
+    }
     if (this.turn !== null) return Promise.reject(new Error('a turn is already in flight'));
     const agent = this.agent;
     return new Promise<TurnOutcome>((resolve) => {
       this.turn = { turnId, resolve };
+      this.cancelRequested = false;
       this.mapper.turnId = turnId;
       agent
         .request(methods.agent.session.prompt, {
@@ -348,17 +404,25 @@ export class AcpHandle implements AgentHandle {
         })
         .then(
           (response) => {
-            this.finishTurn(turnId, { stopReason: toStopReason(response.stopReason) });
+            this.finishTurn(turnId, toTurnOutcome(response.stopReason));
           },
           async (error: unknown) => {
-            if (this.exitState === null && this.conn?.signal.aborted === true) {
-              // The stream died first; give the process a moment to report its exit.
-              await this.process.waitExit(1_000);
-            }
-            if (this.exitState !== null || this.intended) {
-              this.finishTurn(turnId, this.intended ? { stopReason: 'cancelled' } : AGENT_EXITED);
+            // Stopping: `onExit` ends the turn (`cancelled`) right before it
+            // reports the exit, so the two are always seen in that order.
+            if (this.intended) return;
+            // A JSON-RPC error response is the agent's own verdict, even if it
+            // exits right after sending it: keep its message.
+            if (error instanceof RequestError) {
+              this.finishTurn(turnId, { stopReason: 'error', error: errorMessage(error) });
               return;
             }
+            let exited = this.exitState !== null || this.process.hasExited;
+            if (!exited && this.conn?.signal.aborted === true) {
+              // The stream died first; give the process a moment to report its exit.
+              exited = (await this.process.waitExit(1_000)) !== null;
+            }
+            // Exited (or a stop began meanwhile): `onExit` ends the turn.
+            if (exited || this.isStopping()) return;
             this.finishTurn(turnId, { stopReason: 'error', error: errorMessage(error) });
           },
         );
@@ -367,6 +431,7 @@ export class AcpHandle implements AgentHandle {
 
   async cancel(): Promise<void> {
     if (this.turn === null || this.exitState !== null) return;
+    this.cancelRequested = true;
     this.permissions.settleAll('turn_cancelled');
     this.armEscalation();
     await this.agent.notify(methods.agent.session.cancel, { sessionId: this.sessionIdValue });
@@ -422,7 +487,13 @@ export class AcpHandle implements AgentHandle {
     params: RequestPermissionRequest,
     signal: AbortSignal,
   ): Promise<RequestPermissionResponse> {
-    if (this.replaying || this.exitState !== null || this.intended || !this.armed) {
+    if (
+      this.replaying ||
+      this.cancelRequested ||
+      this.exitState !== null ||
+      this.intended ||
+      !this.armed
+    ) {
       return CANCELLED_OUTCOME;
     }
     if (params.sessionId !== this.sessionIdValue) {
@@ -453,7 +524,7 @@ export class AcpHandle implements AgentHandle {
     const onAbort = (): void => {
       this.permissions.resolve(opened.permissionId, {
         type: 'cancelled',
-        reason: 'turn_cancelled',
+        reason: this.process.hasExited ? 'agent_exited' : 'turn_cancelled',
       });
     };
     signal.addEventListener('abort', onAbort, { once: true });
@@ -475,6 +546,7 @@ export class AcpHandle implements AgentHandle {
     if (this.turn?.turnId !== turnId) return;
     const { resolve } = this.turn;
     this.turn = null;
+    this.cancelRequested = false;
     this.mapper.turnId = null;
     this.clearEscalation();
     for (const ev of this.mapper.closeMessages()) this.emit(ev);
@@ -485,10 +557,13 @@ export class AcpHandle implements AgentHandle {
     if (this.escalation !== null) return;
     this.escalation = setTimeout(() => {
       this.escalation = null;
-      if (this.turn === null || this.exitState !== null) return;
+      if (this.turn === null || this.exitState !== null || this.stopping !== null) return;
+      const message = `the agent ignored session/cancel for ${String(this.cancelEscalationMs)}ms; it was stopped`;
       this.log('warn', 'agent ignored session/cancel; stopping it', {
         afterMs: this.cancelEscalationMs,
       });
+      this.emit({ type: 'agent.notice', payload: { level: 'error', message } });
+      this.escalated = true;
       void this.stop({ graceMs: this.escalationGraceMs });
     }, this.cancelEscalationMs);
   }
@@ -501,15 +576,19 @@ export class AcpHandle implements AgentHandle {
 
   private async runStop(graceMs: number): Promise<void> {
     this.clearEscalation();
+    if (this.turn !== null) this.cancelRequested = true;
     this.permissions.settleAll('turn_cancelled');
     if (this.exitState !== null) return this.exitHandled;
     const deadline = Date.now() + graceMs;
     const conn = this.conn;
     if (conn !== null && !conn.signal.aborted) {
       if (this.turn !== null) {
-        await conn.agent
-          .notify(methods.agent.session.cancel, { sessionId: this.sessionIdValue })
-          .catch(() => undefined);
+        // Bounded: the SDK's write queue is serial, so a wedged agent that stops
+        // reading stdin would otherwise block the stop before any signal is sent.
+        await withTimeout(
+          conn.agent.notify(methods.agent.session.cancel, { sessionId: this.sessionIdValue }),
+          Math.min(STOP_CANCEL_TIMEOUT_MS, Math.max(50, Math.floor(graceMs / 4))),
+        ).catch(() => undefined);
       }
       if (this.closeSupported && this.sessionIdValue !== '') {
         await withTimeout(
@@ -521,6 +600,18 @@ export class AcpHandle implements AgentHandle {
     this.conn?.close();
     await this.process.terminate(Math.max(100, deadline - Date.now()));
     await this.exitHandled;
+  }
+
+  /** Let the SDK process what the agent wrote before it died (bounded). */
+  private async drain(): Promise<void> {
+    const conn = this.conn;
+    if (conn === null || conn.signal.aborted) return;
+    await withTimeout(conn.closed, EXIT_DRAIN_MS).catch(() => undefined);
+  }
+
+  /** Read through a method: `stop()` may flip it while an async path awaits. */
+  private isStopping(): boolean {
+    return this.intended;
   }
 
   private onConnectionClosed(): void {
@@ -541,7 +632,11 @@ export class AcpHandle implements AgentHandle {
     if (this.armed) {
       this.sink.emit({
         type: 'agent.exited',
-        payload: { exitCode: exit.exitCode, signal: exit.signal, intended: this.intended },
+        payload: {
+          exitCode: exit.exitCode,
+          signal: exit.signal,
+          intended: this.intended && !this.escalated,
+        },
       });
       this.armed = false;
     }

@@ -6,7 +6,7 @@ export interface OverlayItem {
   displayName: string;
   kindId: string;
   color: number;
-  /** World feet position. */
+  /** World feet position, rounded the way `PenguinView.sync` rounds the sprite. */
   x: number;
   y: number;
   alpha: number;
@@ -120,6 +120,8 @@ export class BubbleOverlay {
     worldToScreen: (p: Point) => Point,
     zoom: number,
     viewport: { w: number; h: number },
+    /** Snap to the same device-pixel grid the renderer uses (`roundPixels`). */
+    snap: (v: number) => number = Math.round,
   ): void {
     const seen = new Set<string>();
     for (const item of items) {
@@ -133,7 +135,7 @@ export class BubbleOverlay {
         continue;
       }
       n.root.style.display = '';
-      n.root.style.transform = `translate(${Math.round(feet.x)}px, ${Math.round(feet.y)}px)`;
+      n.root.style.transform = `translate(${snap(feet.x)}px, ${snap(feet.y)}px)`;
       n.root.style.opacity = item.alpha < 1 ? String(Math.max(0.35, item.alpha)) : '';
       const head = -40 * zoom;
       this.update(n, item, head);

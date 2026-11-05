@@ -8,13 +8,31 @@
  *   {@link LOG_FILE_MAX_BYTES} × {@link LOG_FILE_KEEP}) and a
  *   {@link STDERR_RING_SIZE}-line ring (`recentStderr()`), and forwarded line
  *   by line to `onStderrLine` (→ hub log + the manager's `agent.getLogs` ring).
- * - exit: `exited` resolves exactly once, also when the spawn itself fails.
+ * - exit: `hasExited` flips on the child's `'exit'`; `exited` resolves exactly
+ *   once on `'close'` (stdio drained, so the last stdout lines reach the
+ *   SDK), at most {@link EXIT_CLOSE_WAIT_MS} after `'exit'` (a grandchild may
+ *   hold the pipes open), and also when the spawn itself fails.
  * - The child runs in its own process group so `kill` reaches what `npx`
  *   starts underneath it.
+ * - npx launches run with a hub-owned working directory (`launcherCwd`), never
+ *   the agent's cwd: npm reads project config (`.npmrc`) and prefers local
+ *   `node_modules` from its cwd, so an untrusted repo could otherwise decide
+ *   which code `npx -y <pkg>` runs. The agent gets its working directory from
+ *   ACP `session/new {cwd}`. npx specs must be pinned (`<pkg>@<version>`).
  */
 import { spawn, type ChildProcess } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, renameSync, statSync, unlinkSync } from 'node:fs';
-import { dirname } from 'node:path';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  statSync,
+  unlinkSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { Writable } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 
@@ -24,6 +42,8 @@ import type { AgentKind, LaunchSpec } from '@club-agents/protocol';
 export const LOG_FILE_MAX_BYTES = 10 * 1024 * 1024;
 export const LOG_FILE_KEEP = 3;
 export const STDERR_RING_SIZE = 200;
+/** After `'exit'`, how long `exited` waits for stdio to close before resolving anyway. */
+export const EXIT_CLOSE_WAIT_MS = 1_000;
 
 export interface ProcessExit {
   readonly exitCode: number | null;
@@ -46,10 +66,29 @@ export interface AgentProcessLike {
   kill(signal: NodeJS.Signals): boolean;
 }
 
-/** Executable + args for a kind's launch spec (`npx -y <pkg> …` / binary / command). */
+/**
+ * `true` when an npm package spec names an exact version: `name@1.2.3` or
+ * `@scope/name@1.2.3` (a dist-tag such as `latest` or a range does not count).
+ */
+export function isPinnedNpmSpec(spec: string): boolean {
+  const at = spec.lastIndexOf('@');
+  if (at <= 0) return false;
+  const name = spec.slice(0, at);
+  if (name.startsWith('@') && !name.includes('/')) return false;
+  return /^v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/.test(spec.slice(at + 1));
+}
+
+/**
+ * Executable + args for a kind's launch spec (`npx -y <pkg>@<ver> …` /
+ * binary / command). Throws for an unpinned npx spec: after the one-time
+ * install confirmation, an unpinned spec would run whatever `latest` is.
+ */
 export function launchCommand(launch: LaunchSpec): { cmd: string; args: string[] } {
   switch (launch.type) {
     case 'npx':
+      if (!isPinnedNpmSpec(launch.package)) {
+        throw new Error(`refusing to run unpinned npx package ${launch.package}`);
+      }
       return { cmd: 'npx', args: ['-y', launch.package, ...launch.args] };
     case 'binary':
     case 'command':
@@ -131,7 +170,13 @@ export class RotatingLogFile {
 
 export interface SpawnAgentProcessOptions {
   readonly kind: AgentKind;
+  /** The agent's working directory (process cwd for binary / command kinds). */
   readonly cwd: string;
+  /**
+   * Hub-owned directory npx launches run in. Default: a fresh private temp
+   * directory, removed when the process exits.
+   */
+  readonly launcherCwd?: string;
   /** Rotating stderr log; `null` disables the file. */
   readonly logFile: string | null;
   readonly onStderrLine?: (line: string) => void;
@@ -148,13 +193,27 @@ export class AgentProcess implements AgentProcessLike {
   private readonly child: ChildProcess;
   private readonly stdin: NodeJS.WritableStream;
   private readonly ring: string[] = [];
+  /** Resolved exit (after stdio closed). */
   private exit: ProcessExit | null = null;
+  /** The child's `'exit'` (stdio may still be draining). */
+  private exitSeen: ProcessExit | null = null;
   private error: Error | null = null;
 
   constructor(options: SpawnAgentProcessOptions) {
     const { cmd, args } = launchCommand(options.kind.launch);
+    let tempLauncherDir: string | null = null;
+    let cwd = options.cwd;
+    if (options.kind.launch.type === 'npx') {
+      if (options.launcherCwd === undefined) {
+        tempLauncherDir = mkdtempSync(join(tmpdir(), 'club-agents-launch-'));
+        cwd = tempLauncherDir;
+      } else {
+        mkdirSync(options.launcherCwd, { recursive: true, mode: 0o700 });
+        cwd = options.launcherCwd;
+      }
+    }
     const child = spawn(cmd, args, {
-      cwd: options.cwd,
+      cwd,
       env: { ...(options.env ?? process.env), ...options.kind.env },
       stdio: ['pipe', 'pipe', 'pipe'],
       detached: process.platform !== 'win32',
@@ -172,14 +231,25 @@ export class AgentProcess implements AgentProcessLike {
 
     this.exited = new Promise<ProcessExit>((resolve) => {
       let settled = false;
+      let closeTimer: ReturnType<typeof setTimeout> | null = null;
       const settle = (exit: ProcessExit): void => {
         if (settled) return;
         settled = true;
+        if (closeTimer !== null) clearTimeout(closeTimer);
         this.exit = exit;
+        if (tempLauncherDir !== null) rmSync(tempLauncherDir, { recursive: true, force: true });
         resolve(exit);
       };
       child.once('exit', (code, signal) => {
-        settle({ exitCode: code, signal });
+        const exit = { exitCode: code, signal };
+        this.exitSeen = exit;
+        // Resolve on 'close' (stdio drained); don't wait forever for it.
+        closeTimer = setTimeout(() => {
+          settle(exit);
+        }, EXIT_CLOSE_WAIT_MS);
+      });
+      child.once('close', (code, signal) => {
+        settle(this.exitSeen ?? { exitCode: code, signal });
       });
       child.once('error', (error) => {
         this.error = error;
@@ -255,7 +325,7 @@ export class AgentProcess implements AgentProcessLike {
   }
 
   get hasExited(): boolean {
-    return this.exit !== null;
+    return this.exitSeen !== null || this.exit !== null;
   }
 
   get spawnError(): Error | null {
@@ -281,7 +351,7 @@ export class AgentProcess implements AgentProcessLike {
 
   /** Signal the whole process group (npx → agent); falls back to the child alone. */
   kill(signal: NodeJS.Signals): boolean {
-    if (this.exit !== null) return false;
+    if (this.hasExited) return false;
     const pid = this.child.pid;
     if (pid !== undefined && process.platform !== 'win32') {
       try {

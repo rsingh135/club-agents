@@ -144,6 +144,45 @@ describe('migrations + HubDatabase', () => {
     expect(db.getMeta('a')).toBe('1');
     expect(db.getMeta('b')).toBeNull();
   });
+
+  it('a failing COMMIT surfaces the real error and leaves the connection usable', () => {
+    // A deferred foreign key makes COMMIT itself fail (like SQLITE_FULL / BUSY would).
+    db.raw('CREATE TABLE parent (id INTEGER PRIMARY KEY)');
+    db.raw('CREATE TABLE child (pid INTEGER REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED)');
+    expect(() => {
+      db.transaction(() => {
+        db.setMeta('lost', '1');
+        db.raw('INSERT INTO child VALUES (42)');
+      });
+    }).toThrow('FOREIGN KEY constraint failed');
+    expect(db.inTransaction).toBe(false);
+    expect(db.getMeta('lost')).toBeNull();
+    // The next transaction (nested too) works normally.
+    db.transaction(() => {
+      db.setMeta('k', 'v');
+      db.transaction(() => {
+        db.setMeta('k2', 'v2');
+      });
+    });
+    expect(db.getMeta('k')).toBe('v');
+    expect(db.getMeta('k2')).toBe('v2');
+    expect(db.inTransaction).toBe(false);
+  });
+
+  it('a constraint failure inside a nested transaction only undoes its savepoint', () => {
+    db.raw('CREATE TABLE parent (id INTEGER PRIMARY KEY)');
+    db.raw('CREATE TABLE child (pid INTEGER REFERENCES parent(id))');
+    db.transaction(() => {
+      db.setMeta('outer', '1');
+      expect(() => {
+        db.transaction(() => {
+          db.raw('INSERT INTO child VALUES (42)');
+        });
+      }).toThrow('FOREIGN KEY');
+    });
+    expect(db.getMeta('outer')).toBe('1');
+    expect(db.inTransaction).toBe(false);
+  });
 });
 
 describe('file database permissions', () => {
@@ -232,6 +271,29 @@ describe('SnapshotManager + loadWorld', () => {
     expect(db.getCommand('old')).toBeNull();
     expect(db.getCommand('fresh')).not.toBeNull();
     expect(COMMAND_RETENTION_MS).toBe(7 * 24 * 3600 * 1000);
+  });
+
+  it('loadWorld bridges a hole after the latest snapshot instead of throwing', () => {
+    const { world: w1, events: e1 } = stamp(emptyWorld(), [spawned, ...spawnInputs(1)]);
+    for (const e of e1) db.insertEvent(e);
+    const { events: e2 } = stamp(w1, spawnInputs(4));
+    // Lose seq 3..5 (e.g. a crash in an older hub mid agent.remove), keep 6.
+    db.insertEvent(e2[3]!);
+    const gaps: unknown[] = [];
+    const world = loadWorld(db, { onGap: (gap) => gaps.push(gap) });
+    expect(world.seq).toBe(6);
+    expect(world.agents[A]?.displayName).toBe('Pebble');
+    expect(gaps).toEqual([{ expected: 3, actual: 6 }]);
+  });
+
+  it('take({ keep: 1 }) prunes every older snapshot', () => {
+    const everything = stamp(emptyWorld(), spawnInputs(10));
+    const manager = new SnapshotManager(db, 0, { keep: 2 });
+    manager.take({ ...everything.world, seq: 5 }, 1);
+    manager.take({ ...everything.world, seq: 8 }, 2);
+    manager.take({ ...everything.world, seq: 10 }, 3, { keep: 1 });
+    expect(db.raw('SELECT seq FROM snapshots')).toEqual([{ seq: 10 }]);
+    expect(manager.state).toEqual({ lastSnapshotSeq: 10, lastSnapshotTs: 3 });
   });
 
   it('resumes its state from the stored snapshots', () => {

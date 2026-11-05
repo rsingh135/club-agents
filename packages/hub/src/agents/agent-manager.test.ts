@@ -394,6 +394,95 @@ describe('AgentManager', () => {
     });
   });
 
+  it('stopAll waits for a start in flight and stops the late handle before shutting adapters down', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const h = harness({ startGate: () => gate });
+    const agentId = await h.manager.spawn({ kindId: TEST_KIND.id, cwd: CWD });
+    expect(h.adapter.handles).toHaveLength(0);
+    const stopping = h.manager.stopAll(200);
+    let shutDownBeforeHandle = false;
+    setTimeout(() => {
+      shutDownBeforeHandle = h.adapter.shutdownCalls > 0;
+      release();
+    }, 20);
+    await stopping;
+    expect(shutDownBeforeHandle).toBe(false);
+    expect(h.adapter.handles).toHaveLength(1);
+    expect(h.adapter.handles[0]?.stopCalls).toBe(1);
+    expect(h.adapter.shutdownCalls).toBe(1);
+    expect(h.manager.liveAgentIds).toEqual([]);
+    expect(h.world().agents[agentId]?.status).toBe('detached');
+  });
+
+  it('a shutdown that starts while prepareLaunch is pending: nothing is committed or launched', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const h = harness(
+      {},
+      {
+        catalog: {
+          get: () => TEST_KIND,
+          // e.g. a first-time npx / binary download taking a while
+          prepareLaunch: () => gate.then(() => TEST_KIND),
+        },
+      },
+    );
+    const spawning = h.manager.spawn({ kindId: TEST_KIND.id, cwd: CWD });
+    await h.manager.stopAll(50);
+    release();
+    await expect(spawning).rejects.toMatchObject({ code: 'shutting_down' });
+    expect(h.types()).not.toContain('agent.spawned');
+    expect(h.adapter.spawnRequests).toHaveLength(0);
+  });
+
+  it('setMode gives up after setModeTimeoutMs with an error notice instead of hanging', async () => {
+    const h = harness(
+      {
+        modes: {
+          currentModeId: 'ask',
+          availableModes: [
+            { id: 'ask', name: 'Ask' },
+            { id: 'yolo', name: 'YOLO' },
+          ],
+        },
+      },
+      { setModeTimeoutMs: 30 },
+    );
+    const agentId = await spawnIdle(h);
+    const handle = h.adapter.latest();
+    vi.spyOn(handle, 'setMode').mockReturnValue(new Promise<void>(() => undefined));
+    await expect(h.manager.setMode(agentId, 'yolo')).rejects.toMatchObject({
+      code: 'invalid_state',
+    });
+    const notice = h.events.find((e) => e.type === 'agent.notice');
+    expect(notice?.payload).toMatchObject({ level: 'error' });
+  });
+
+  it('remove commits first: if persisting agent.removed fails, nothing was torn down', async () => {
+    const h = harness();
+    const agentId = await spawnIdle(h);
+    h.adapter.latest().crash(1);
+    const failing = new AgentManager({
+      adapters: [h.adapter],
+      catalog: { get: () => undefined, prepareLaunch: () => Promise.reject(new Error('no')) },
+      getWorld: () => h.world(),
+      commit: () => {
+        throw new Error('SQLITE_FULL');
+      },
+      logger: silentLogger(),
+    });
+    expect(() => {
+      failing.remove(agentId);
+    }).toThrow('SQLITE_FULL');
+    h.manager.remove(agentId);
+    expect(h.world().agents[agentId]).toBeUndefined();
+  });
+
   it('boot: detachLive marks live agents detached; resumeDetached re-attaches via session/load', async () => {
     // World with a live agent, then a fresh manager over it (new hub process).
     const fresh = harness();

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { asKindId, type AgentId, type AgentKind, type HubEvent } from '@club-agents/protocol';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { InMemoryAdapter } from '../agents/testing.js';
 import { resolveConfig } from '../config.js';
@@ -41,17 +41,135 @@ describe('Hub', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  function boot(adapter: InMemoryAdapter, autoResume = true): Hub {
+  function boot(
+    adapter: InMemoryAdapter,
+    autoResume = true,
+    extra: { db?: HubDatabase; catalog?: CatalogPort; setModeTimeoutMs?: number } = {},
+  ): Hub {
     return new Hub({
       config: resolveConfig({ dataDir: dir, webDist: null, autoResume }),
-      db: HubDatabase.open(dbPath),
+      db: extra.db ?? HubDatabase.open(dbPath),
       adapters: [adapter],
-      catalog,
+      catalog: extra.catalog ?? catalog,
       logger: silentLogger(),
       checkInvariants: true,
       snapshot: { everyEvents: 5 },
+      ...(extra.setModeTimeoutMs !== undefined && { setModeTimeoutMs: extra.setModeTimeoutMs }),
     });
   }
+
+  it('agent.remove is atomic: a failing snapshot leaves log + world untouched, the hub still boots, a retry works', async () => {
+    const db = HubDatabase.open(dbPath);
+    const adapter = new InMemoryAdapter();
+    const hub = boot(adapter, false, { db });
+    await hub.start();
+    await hub.execute('s1', { type: 'agent.spawn', kindId: 'test-agent', cwd: process.cwd() });
+    await tick();
+    const agentId = Object.keys(hub.world.agents)[0] as AgentId;
+    adapter.handleFor(agentId)?.crash(1);
+    expect(hub.world.agents[agentId]?.status).toBe('crashed');
+    const headBefore = hub.headSeq;
+    const eventsBefore = db.countEvents();
+
+    const spy = vi.spyOn(db, 'insertSnapshot').mockImplementationOnce(() => {
+      throw new Error('SQLITE_FULL: database or disk is full');
+    });
+    expect(await hub.execute('rm1', { type: 'agent.remove', agentId })).toMatchObject({
+      type: 'err',
+      code: 'internal',
+    });
+    spy.mockRestore();
+    // Nothing happened: same head, same rows, agent still there.
+    expect(hub.headSeq).toBe(headBefore);
+    expect(db.countEvents()).toBe(eventsBefore);
+    expect(hub.world.agents[agentId]?.status).toBe('crashed');
+
+    // The database still boots (no seq gap)...
+    const reopened = HubDatabase.open(dbPath);
+    expect(() => boot(new InMemoryAdapter(), false, { db: reopened })).not.toThrow();
+    reopened.close();
+    // ...and a retry of the removal succeeds.
+    expect(await hub.execute('rm2', { type: 'agent.remove', agentId })).toEqual({
+      type: 'ack',
+      result: {},
+    });
+    expect(hub.world.agents[agentId]).toBeUndefined();
+    // Only one snapshot survives and it no longer contains the agent (privacy).
+    const rows = db.raw('SELECT world FROM snapshots') as Array<{ world: string }>;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.world).not.toContain(agentId);
+    await hub.stop();
+    const hub2 = boot(new InMemoryAdapter(), false);
+    expect(hub2.world.agents[agentId]).toBeUndefined();
+    await hub2.stop();
+  });
+
+  it('a slow spawn (download) or a hung setMode does not block other commands', async () => {
+    let releaseDownload: () => void = () => undefined;
+    const download = new Promise<void>((r) => {
+      releaseDownload = r;
+    });
+    let slow = false;
+    const slowCatalog: CatalogPort = {
+      ...catalog,
+      prepareLaunch: () => (slow ? download.then(() => KIND) : Promise.resolve(KIND)),
+    };
+    const adapter = new InMemoryAdapter({
+      modes: {
+        currentModeId: 'ask',
+        availableModes: [
+          { id: 'ask', name: 'Ask' },
+          { id: 'yolo', name: 'YOLO' },
+        ],
+      },
+    });
+    const hub = boot(adapter, false, { catalog: slowCatalog, setModeTimeoutMs: 100 });
+    await hub.start();
+    await hub.execute('s1', { type: 'agent.spawn', kindId: 'test-agent', cwd: process.cwd() });
+    await tick();
+    const agentId = Object.keys(hub.world.agents)[0] as AgentId;
+    vi.spyOn(adapter.latest(), 'setMode').mockReturnValue(new Promise<void>(() => undefined));
+
+    slow = true;
+    const spawning = hub.execute('s2', {
+      type: 'agent.spawn',
+      kindId: 'test-agent',
+      cwd: process.cwd(),
+    });
+    const switching = hub.execute('m1', { type: 'agent.setMode', agentId, modeId: 'yolo' });
+    // Both are stuck on I/O; a rename (and anything else) still goes through.
+    expect(
+      await hub.execute('r1', { type: 'agent.rename', agentId, displayName: 'Still responsive' }),
+    ).toEqual({ type: 'ack', result: {} });
+    expect(hub.world.agents[agentId]?.displayName).toBe('Still responsive');
+    // The hung setMode gives up with an error instead of hanging forever.
+    expect(await switching).toMatchObject({ type: 'err', code: 'invalid_state' });
+    releaseDownload();
+    expect(await spawning).toMatchObject({ type: 'ack' });
+    await hub.stop();
+  });
+
+  it('a shutdown during a slow spawn: the spawn is refused, no agent is launched', async () => {
+    let releaseDownload: () => void = () => undefined;
+    const download = new Promise<void>((r) => {
+      releaseDownload = r;
+    });
+    const adapter = new InMemoryAdapter();
+    const hub = boot(adapter, false, {
+      catalog: { ...catalog, prepareLaunch: () => download.then(() => KIND) },
+    });
+    await hub.start();
+    const spawning = hub.execute('s1', {
+      type: 'agent.spawn',
+      kindId: 'test-agent',
+      cwd: process.cwd(),
+    });
+    await hub.stop();
+    releaseDownload();
+    expect(await spawning).toMatchObject({ type: 'err', code: 'shutting_down' });
+    expect(adapter.spawnRequests).toHaveLength(0);
+    expect(hub.world.agents).toEqual({});
+  });
 
   it('boots with hub.started + kinds.replaced, stable hubId, commands flow and causationId is stamped', async () => {
     const adapter = new InMemoryAdapter();

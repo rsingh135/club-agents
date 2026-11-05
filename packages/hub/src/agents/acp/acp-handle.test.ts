@@ -15,6 +15,7 @@ import {
   PROTOCOL_VERSION,
   RequestError,
   type AgentConnection,
+  type AnyMessage,
   type Stream,
 } from '@agentclientprotocol/sdk';
 import { runAgent, ScriptSchema, type ScriptInput } from '@club-agents/test-agent';
@@ -36,7 +37,7 @@ import {
   type SpawnRequest,
 } from '../adapter.js';
 import { AcpAdapter } from './acp-adapter.js';
-import type { AcpHandle } from './acp-handle.js';
+import { tapSessionUpdates, toTurnOutcome, type AcpHandle } from './acp-handle.js';
 import type { AgentProcessLike, ProcessExit, SpawnAgentProcessOptions } from './process.js';
 
 // ---------------------------------------------------------------------------
@@ -67,7 +68,12 @@ function toWeb(pass: PassThrough): {
 
 type ConnectAgent = (
   stream: Stream,
-  hooks: { exit: (code: number) => void; log: (message: string) => void },
+  hooks: {
+    exit: (code: number) => void;
+    log: (message: string) => void;
+    /** Write raw bytes to the agent's stdout (lets a test put several messages in one chunk). */
+    raw: (text: string) => void;
+  },
 ) => AgentConnection;
 
 interface FakeProcessOptions {
@@ -85,6 +91,8 @@ class FakeProcess implements AgentProcessLike {
   readonly agentLog: string[] = [];
   readonly signals: NodeJS.Signals[] = [];
   stdinClosed = false;
+  /** While `true`, writes to the agent's stdin never complete (a wedged agent that stopped reading). */
+  wedged = false;
   private readonly agentConn: AgentConnection;
   private readonly agentToClient = new PassThrough();
   private readonly clientToAgent = new PassThrough();
@@ -101,16 +109,21 @@ class FakeProcess implements AgentProcessLike {
       toWeb(this.agentToClient).writable,
       toWeb(this.clientToAgent).readable,
     );
-    this.stream = ndJsonStream(
-      toWeb(this.clientToAgent).writable,
-      toWeb(this.agentToClient).readable,
-    );
+    const stdin = toWeb(this.clientToAgent).writable.getWriter();
+    const wedgeable = new WritableStream<Uint8Array>({
+      write: (chunk) => (this.wedged ? new Promise<void>(() => undefined) : stdin.write(chunk)),
+      close: () => stdin.close(),
+    });
+    this.stream = ndJsonStream(wedgeable, toWeb(this.agentToClient).readable);
     this.agentConn = connect(agentStream, {
       exit: (code) => {
         this.die({ exitCode: code, signal: null });
       },
       log: (message) => {
         this.agentLog.push(message);
+      },
+      raw: (text) => {
+        this.agentToClient.write(text);
       },
     });
   }
@@ -637,12 +650,102 @@ describe('AcpHandle turns', () => {
     await new Promise((r) => setTimeout(r, 10));
     await handle.cancel();
     expect(await turn).toEqual({ stopReason: 'cancelled' });
+    // Not a clean user stop: an error notice, and the exit is reported as unintended.
+    expect(h.rec.of('agent.notice').map((e) => e.payload.level)).toEqual(['error']);
+    expect(h.rec.of('agent.notice')[0]?.payload.message).toContain('ignored session/cancel');
     expect(h.rec.of('agent.exited')).toEqual([
-      { type: 'agent.exited', payload: { exitCode: null, signal: 'SIGTERM', intended: true } },
+      { type: 'agent.exited', payload: { exitCode: null, signal: 'SIGTERM', intended: false } },
     ]);
     expect(
       h.rec.logs.some((l) => l.level === 'warn' && l.msg.includes('ignored session/cancel')),
     ).toBe(true);
+  });
+
+  it('a permission request that arrives after session/cancel is answered cancelled at once', async () => {
+    const answers: string[] = [];
+    const h = harness(
+      (stream) =>
+        acpAgent({ name: 'late-permission' })
+          .onRequest(methods.agent.initialize, () => ({
+            protocolVersion: PROTOCOL_VERSION,
+            agentCapabilities: {},
+            authMethods: [],
+          }))
+          .onRequest(methods.agent.session.new, () => ({ sessionId: 'S1' }))
+          .onRequest(methods.agent.session.prompt, async ({ params, client }) => {
+            const signalled = new Promise<void>((resolve) => {
+              cancelSeen = resolve;
+            });
+            await signalled;
+            // Conformant agent: asks (raced with the cancel), waits for the answer.
+            const answer = await client.request(methods.client.session.requestPermission, {
+              sessionId: params.sessionId,
+              toolCall: { toolCallId: 'late-1', title: 'Edit', kind: 'edit', status: 'pending' },
+              options: [{ optionId: 'allow_once', name: 'Allow', kind: 'allow_once' }],
+            });
+            answers.push(answer.outcome.outcome);
+            return { stopReason: 'cancelled' };
+          })
+          .onNotification(methods.agent.session.cancel, () => {
+            cancelSeen();
+          })
+          .connect(stream),
+      { cancelEscalationMs: 1000, exitOnStdinClose: false },
+    );
+    let cancelSeen: () => void = () => undefined;
+    const handle = await h.spawn();
+    const turn = handle.prompt(TURN_1, [text('x')]);
+    await new Promise((r) => setTimeout(r, 10));
+    const started = Date.now();
+    await handle.cancel();
+    expect(await turn).toEqual({ stopReason: 'cancelled' });
+    expect(Date.now() - started).toBeLessThan(800);
+    expect(answers).toEqual(['cancelled']);
+    expect(h.rec.of('permission.requested')).toEqual([]);
+    expect(h.rec.of('agent.exited')).toEqual([]);
+  });
+
+  it('maps unknown stopReasons to an error outcome, never to end_turn', () => {
+    expect(toTurnOutcome('end_turn')).toEqual({ stopReason: 'end_turn' });
+    expect(toTurnOutcome('refusal')).toEqual({ stopReason: 'refusal' });
+    expect(toTurnOutcome('error')).toMatchObject({ stopReason: 'error' });
+    expect(toTurnOutcome('error').error).toContain('unknown stopReason');
+    expect(toTurnOutcome('end_trun')).toMatchObject({
+      stopReason: 'error',
+      error: 'agent ended the turn with an unknown stopReason: "end_trun"',
+    });
+    expect(toTurnOutcome(undefined)).toMatchObject({ stopReason: 'error' });
+  });
+
+  it('an agent that writes its last update + error response and exits at once: nothing is dropped', async () => {
+    const h = harness(
+      (stream, hooks) =>
+        acpAgent({ name: 'dies' })
+          .onRequest(methods.agent.initialize, () => ({
+            protocolVersion: PROTOCOL_VERSION,
+            agentCapabilities: {},
+            authMethods: [],
+          }))
+          .onRequest(methods.agent.session.new, () => ({ sessionId: 'S1' }))
+          .onRequest(methods.agent.session.prompt, async ({ params, client }) => {
+            await client.notify(methods.client.session.update, {
+              sessionId: params.sessionId,
+              update: { sessionUpdate: 'tool_call_update', toolCallId: 'run-1', status: 'failed' },
+            });
+            setTimeout(() => {
+              hooks.exit(1);
+            }, 0);
+            throw RequestError.internalError(undefined, 'auth expired mid-turn');
+          })
+          .connect(stream),
+      { exitOnStdinClose: false },
+    );
+    const handle = await h.spawn();
+    const outcome = await handle.prompt(TURN_1, [text('x')]);
+    expect(outcome.stopReason).toBe('error');
+    expect(outcome.error).toContain('auth expired mid-turn');
+    expect(h.rec.of('toolCall.updated').map((e) => e.payload.patch.status)).toEqual(['failed']);
+    await until(() => h.rec.of('agent.exited').length === 1, 'agent.exited');
   });
 });
 
@@ -712,6 +815,24 @@ describe('AcpHandle exit paths', () => {
     // Idempotent.
     await handle.stop({ graceMs: 500 });
     expect(h.rec.of('agent.exited')).toHaveLength(1);
+  });
+
+  it('stop does not hang behind a stuck stdin write; the process is still terminated', async () => {
+    const h = harness(scripted({ turns: [{ steps: [{ type: 'wait', ms: 60_000 }] }] }));
+    const handle = await h.spawn();
+    const turn = handle.prompt(TURN_1, [text('x')]);
+    await new Promise((r) => setTimeout(r, 20));
+    h.process.wedged = true;
+    // A write that never completes now sits at the head of the SDK's write queue.
+    void handle.agent
+      .notify(methods.agent.session.cancel, { sessionId: handle.sessionId })
+      .catch(() => undefined);
+    const started = Date.now();
+    await handle.stop({ graceMs: 400 });
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(h.process.hasExited).toBe(true);
+    expect(await turn).toEqual({ stopReason: 'cancelled' });
+    expect(h.rec.of('agent.exited')[0]?.payload.intended).toBe(true);
   });
 
   it('stop mid-turn: cancels, escalates SIGTERM → SIGKILL within grace, turn resolves cancelled', async () => {
@@ -795,6 +916,88 @@ describe('AcpAdapter.attach (session/load)', () => {
         .map((e) => e.payload.text)
         .join(''),
     ).toBe('Back after reload.');
+  });
+
+  it('replay ends where the session/load response sits in the stream: updates right after it are live', async () => {
+    const h = harness((stream, hooks) => {
+      const writer = stream.writable.getWriter();
+      const send = (message: AnyMessage): void => {
+        void writer.write(message).catch(() => undefined);
+      };
+      void (async () => {
+        for await (const message of stream.readable) {
+          if (!('method' in message) || !('id' in message)) continue;
+          if (message.method === 'initialize') {
+            send({
+              jsonrpc: '2.0',
+              id: message.id,
+              result: {
+                protocolVersion: PROTOCOL_VERSION,
+                agentCapabilities: { loadSession: true },
+                authMethods: [],
+              },
+            });
+          } else if (message.method === 'session/load') {
+            const update = (u: Record<string, unknown>): string =>
+              JSON.stringify({
+                jsonrpc: '2.0',
+                method: 'session/update',
+                params: { sessionId: 'S1', update: u },
+              });
+            // History, the load response and a live update, all in ONE stdout chunk.
+            hooks.raw(
+              [
+                update({ sessionUpdate: 'agent_message_chunk', content: text('old history') }),
+                JSON.stringify({ jsonrpc: '2.0', id: message.id, result: {} }),
+                update({
+                  sessionUpdate: 'available_commands_update',
+                  availableCommands: [{ name: 'review', description: 'Review the diff' }],
+                }),
+                '',
+              ].join('\n'),
+            );
+          }
+        }
+      })().catch(() => undefined);
+      // Raw JSON-RPC agent: only `close` is used by the fake process.
+      return {
+        close: () => {
+          void writer.close().catch(() => undefined);
+        },
+      } as unknown as AgentConnection;
+    });
+    await h.attach('S1');
+    await until(() => h.rec.types().length >= 2, 'the live update');
+    expect(h.rec.types()).toEqual(['agent.ready', 'agent.commandsReplaced']);
+    expect(h.rec.of('agent.commandsReplaced')[0]?.payload.commands.map((c) => c.name)).toEqual([
+      'review',
+    ]);
+  });
+
+  it('the tap reports non-update messages in stream order, interleaved with updates', async () => {
+    const seen: string[] = [];
+    const messages: AnyMessage[] = [
+      { jsonrpc: '2.0', method: 'session/update', params: { n: 1 } },
+      { jsonrpc: '2.0', id: 7, result: {} },
+      { jsonrpc: '2.0', method: 'session/update', params: { n: 2 } },
+    ];
+    const tapped = tapSessionUpdates(
+      {
+        readable: new ReadableStream<AnyMessage>({
+          start(controller) {
+            for (const m of messages) controller.enqueue(m);
+            controller.close();
+          },
+        }),
+        writable: new WritableStream<AnyMessage>(),
+      },
+      (params) => seen.push(`update ${JSON.stringify(params)}`),
+      (message) => seen.push(`other ${'id' in message ? String(message.id) : '?'}`),
+    );
+    const forwarded: AnyMessage[] = [];
+    for await (const m of tapped.readable) forwarded.push(m);
+    expect(seen).toEqual(['update {"n":1}', 'other 7', 'update {"n":2}']);
+    expect(forwarded).toEqual([messages[1]]);
   });
 
   it('fails with resume_failed when the agent does not advertise loadSession', async () => {

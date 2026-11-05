@@ -7,12 +7,16 @@
  * → store.append (seq) → projector.apply → runtime table → broadcast →
  * snapshot policy. Status-affecting events are never coalesced, so a caller
  * sees them in `world` as soon as `commit` returns.
+ *
+ * `agent.removed` is special: the agent's earlier events are deleted and a
+ * fresh snapshot replaces every older one *in the same transaction* as the
+ * `agent.removed` insert, so the log can never be left with a hole after the
+ * latest snapshot, and no retained snapshot still holds the agent's history.
  */
 import { randomUUID } from 'node:crypto';
 
 import {
   PROTOCOL_VERSION,
-  type AgentId,
   type AgentKind,
   type HubCommand,
   type HubEvent,
@@ -74,6 +78,8 @@ export interface HubOptions {
   readonly coalescer?: CoalescerOptions;
   /** How often the time-based snapshot rule is evaluated. */
   readonly snapshotTickMs?: number;
+  /** How long `agent.setMode` waits for the agent (default: the manager's). */
+  readonly setModeTimeoutMs?: number;
 }
 
 export const SHUTDOWN_GRACE_MS = 5000;
@@ -119,7 +125,15 @@ export class Hub implements HubPort {
     this.snapshotTickMs = options.snapshotTickMs ?? 10_000;
     this.hubId = this.db.hubId(() => randomUUID());
     this.store = new EventStore(this.db, this.now);
-    this.projector = new Projector(loadWorld(this.db), {
+    const world = loadWorld(this.db, {
+      onGap: (gap) => {
+        this.logger.error(
+          gap,
+          'event log has a hole after the latest snapshot; the missing events were skipped',
+        );
+      },
+    });
+    this.projector = new Projector(world, {
       logger: this.logger,
       ...(options.checkInvariants !== undefined && { checkInvariants: options.checkInvariants }),
     });
@@ -144,6 +158,7 @@ export class Hub implements HubPort {
       fs: this.config.acp.fs,
       autoResume: this.config.autoResume,
       stopGraceMs: SHUTDOWN_GRACE_MS,
+      ...(options.setModeTimeoutMs !== undefined && { setModeTimeoutMs: options.setModeTimeoutMs }),
     });
   }
 
@@ -176,6 +191,7 @@ export class Hub implements HubPort {
     const detached = this.agents.detachLive();
     if (detached.length > 0) this.logger.info({ detached }, 'agents detached (process gone)');
     const kinds = await this.catalog.refresh();
+    if (this.stopping) return;
     this.commit([{ type: 'kinds.replaced', payload: { kinds } }]);
     const resumed = this.agents.resumeDetached();
     if (resumed.length > 0) this.logger.info({ resumed }, 'resuming agents');
@@ -241,19 +257,47 @@ export class Hub implements HubPort {
   }
 
   private persist(batch: HubEventInput[]): void {
-    const events = this.store.append(batch);
-    this.projector.apply(events);
+    const result: { world: World; snapshotTs: number | null } = {
+      world: this.projector.world,
+      snapshotTs: null,
+    };
+    const events = this.store.append(batch, (stamped) => {
+      result.world = this.projector.fold(stamped);
+      result.snapshotTs = this.forgetRemovedAgents(stamped, result.world);
+    });
+    this.projector.commit(result.world);
+    if (result.snapshotTs !== null) this.snapshots.noteTaken(result.world.seq, result.snapshotTs);
     for (const event of events) this.afterCommit(event);
     this.broadcaster.publish(events);
     this.maybeSnapshot();
   }
 
-  private afterCommit(event: HubEvent): void {
-    if (event.type === 'agent.removed') {
+  /**
+   * Runs inside the append transaction; returns the snapshot ts, or `null`
+   * when the batch removed no agent. For every `agent.removed` in the
+   * batch: delete the agent's runtime row and earlier events, then snapshot
+   * `world` (the state after the batch) keeping only that snapshot, so the
+   * deleted range is never replayed and no older snapshot keeps the agent.
+   */
+  private forgetRemovedAgents(events: readonly HubEvent[], world: World): number | null {
+    let removed = false;
+    for (const event of events) {
+      if (event.type !== 'agent.removed') continue;
+      removed = true;
       this.db.deleteAgentRuntime(event.agentId);
-      this.forgetAgentEvents(event.agentId, event.seq);
-      return;
+      const deleted = this.store.deleteAgentEvents(event.agentId, event.seq);
+      this.logger.info(
+        { agentId: event.agentId, deleted },
+        'agent removed; its events were deleted',
+      );
     }
+    if (!removed) return null;
+    const ts = events[events.length - 1]?.ts ?? this.now();
+    this.snapshots.write(world, ts, 1);
+    return ts;
+  }
+
+  private afterCommit(event: HubEvent): void {
     if (!RUNTIME_EVENTS.has(event.type) || event.agentId === undefined) return;
     const agent = this.world.agents[event.agentId];
     if (agent === undefined) return;
@@ -266,13 +310,6 @@ export class Hub implements HubPort {
       lastStatus: agent.status,
       updatedAt: event.ts,
     });
-  }
-
-  private forgetAgentEvents(agentId: AgentId, beforeSeq: number): void {
-    const deleted = this.store.deleteAgentEvents(agentId, beforeSeq);
-    this.logger.info({ agentId, deleted }, 'agent removed; its events were deleted');
-    // Earlier snapshots still contain the agent; replace them with the current world.
-    this.snapshots.take(this.world, this.now());
   }
 
   private maybeSnapshot(): void {
@@ -289,15 +326,71 @@ export class Hub implements HubPort {
   // command dispatch
   // ---------------------------------------------------------------------------
 
-  private async run(cmd: HubCommand, ctx: CommandContext): Promise<JsonValue> {
+  private assertRunning(): void {
     if (this.stopping) throw new HubError('shutting_down', 'the hub is shutting down');
+  }
+
+  /**
+   * Slow work (installs, registry fetches, adapter requests) runs before or
+   * outside `ctx.serial`; only the validate + commit tail is serialised, and
+   * it re-checks `stopping` because a shutdown may have begun meanwhile.
+   */
+  private async run(cmd: HubCommand, ctx: CommandContext): Promise<JsonValue> {
+    this.assertRunning();
     const causationId = ctx.commandId;
     switch (cmd.type) {
       case 'agent.spawn': {
         const { type: _type, ...rest } = cmd;
-        const agentId = await this.agents.spawn(rest, causationId);
-        return { agentId };
+        const prepared = await this.agents.prepareSpawn(rest);
+        return ctx.serial(() => {
+          this.assertRunning();
+          return { agentId: this.agents.commitSpawn(prepared, causationId) };
+        });
       }
+      case 'agent.revive': {
+        const prepared = await this.agents.prepareRevive(cmd.agentId);
+        return ctx.serial(() => {
+          this.assertRunning();
+          this.agents.commitRevive(prepared, causationId);
+          return {};
+        });
+      }
+      case 'agent.setMode':
+        // Not serialised: waits on the agent (bounded by the manager's timeout).
+        await this.agents.setMode(cmd.agentId, cmd.modeId);
+        return {};
+      case 'kinds.refresh': {
+        const kinds = await this.catalog.refresh();
+        return ctx.serial(() => {
+          this.assertRunning();
+          this.commit([{ type: 'kinds.replaced', payload: { kinds } }], causationId);
+          return { count: kinds.length };
+        });
+      }
+      case 'agent.prompt':
+      case 'agent.cancel':
+      case 'agent.stop':
+      case 'agent.remove':
+      case 'agent.rename':
+      case 'permission.resolve':
+      case 'agent.getLogs':
+      case 'hub.shutdown':
+        return ctx.serial(() => {
+          this.assertRunning();
+          return this.runSerial(cmd, causationId);
+        });
+    }
+  }
+
+  /** Commands that only touch in-memory state and the log (synchronous). */
+  private runSerial(
+    cmd: Exclude<
+      HubCommand,
+      { type: 'agent.spawn' | 'agent.revive' | 'agent.setMode' | 'kinds.refresh' }
+    >,
+    causationId: string,
+  ): JsonValue {
+    switch (cmd.type) {
       case 'agent.prompt':
         return { turnId: this.agents.prompt(cmd.agentId, cmd.blocks, causationId) };
       case 'agent.cancel':
@@ -306,28 +399,17 @@ export class Hub implements HubPort {
       case 'agent.stop':
         this.agents.stop(cmd.agentId, causationId);
         return {};
-      case 'agent.revive':
-        await this.agents.revive(cmd.agentId, causationId);
-        return {};
       case 'agent.remove':
         this.agents.remove(cmd.agentId, causationId);
         return {};
       case 'agent.rename':
         this.agents.rename(cmd.agentId, cmd.displayName, causationId);
         return {};
-      case 'agent.setMode':
-        await this.agents.setMode(cmd.agentId, cmd.modeId);
-        return {};
       case 'permission.resolve':
         this.agents.resolvePermission(cmd.permissionId, cmd.choice, causationId);
         return {};
       case 'agent.getLogs':
         return { lines: this.agents.getLogs(cmd.agentId, cmd.lines) };
-      case 'kinds.refresh': {
-        const kinds = await this.catalog.refresh();
-        this.commit([{ type: 'kinds.replaced', payload: { kinds } }], causationId);
-        return { count: kinds.length };
-      }
       case 'hub.shutdown': {
         const request = this.onShutdownRequested;
         if (request === undefined)

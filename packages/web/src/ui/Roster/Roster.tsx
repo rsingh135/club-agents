@@ -1,9 +1,17 @@
 /**
  * Accessible twin of the world: one row per agent with status, kind, current
- * tool, usage and a revive/stop/remove menu. Click selects + focuses the camera.
+ * tool, usage and a chat/revive/stop/remove menu. Click selects + focuses the
+ * camera; double-click (or Enter on the already-selected row, or the menu's
+ * "Open chat") opens the chat.
  */
-import type { AgentFacts } from '@club-agents/protocol';
-import { useEffect, useRef, useState, type JSX } from 'react';
+import type { AgentFacts, AgentId } from '@club-agents/protocol';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type JSX,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
 
 import { useAppStore, useAppStoreApi } from '../../state/react.js';
 import { selectAgentFacts, selectSelectedAgentId } from '../../state/selectors.js';
@@ -13,124 +21,221 @@ import { KindBadge, StatusDot, ToolChip, UsageBar } from '../shared/widgets.js';
 import { useWorldApi } from '../WorldApiContext.js';
 import './Roster.css';
 
-type MenuAction = 'stop' | 'revive' | 'remove';
+type MenuAction = 'chat' | 'stop' | 'revive' | 'remove';
+type DangerAction = Exclude<MenuAction, 'chat' | 'revive'>;
 
-function RowMenu({ facts }: { facts: AgentFacts }): JSX.Element | null {
+const LABEL: Readonly<Record<MenuAction, string>> = {
+  chat: 'Open chat',
+  stop: 'Stop',
+  revive: 'Revive',
+  remove: 'Remove',
+};
+
+/**
+ * WAI-ARIA menu button: focus moves into the menu on open (first item, or the
+ * last one on ArrowUp), ArrowUp/ArrowDown/Home/End move between items, Escape
+ * and Tab close it, and focus returns to the trigger after an action. The
+ * destructive confirm step is a separate `alertdialog`, not part of the menu.
+ */
+function RowMenu({ facts }: { facts: AgentFacts }): JSX.Element {
   const { run } = useCommands();
+  const store = useAppStoreApi();
   const [open, setOpen] = useState(false);
-  const [confirm, setConfirm] = useState<MenuAction | null>(null);
+  const [confirm, setConfirm] = useState<DangerAction | null>(null);
+  /** Which item gets focus when the menu opens. */
+  const [initialFocus, setInitialFocus] = useState<'first' | 'last'>('first');
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const confirmRef = useRef<HTMLDivElement>(null);
   const stopping = usePending(`agent.stop:${facts.id}`);
   const reviving = usePending(`agent.revive:${facts.id}`);
   const removing = usePending(`agent.remove:${facts.id}`);
   const busy = stopping || reviving || removing;
+  const expanded = open || confirm !== null;
+
+  const close = (restoreFocus: boolean): void => {
+    setOpen(false);
+    setConfirm(null);
+    if (restoreFocus) triggerRef.current?.focus();
+  };
 
   useEffect(() => {
-    if (!open) return undefined;
+    if (!expanded) return undefined;
     const onDown = (event: MouseEvent): void => {
       if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
         setOpen(false);
         setConfirm(null);
       }
     };
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') {
-        setOpen(false);
-        setConfirm(null);
-      }
-    };
     document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
     };
-  }, [open]);
+  }, [expanded]);
 
-  const actions: MenuAction[] = [];
+  useEffect(() => {
+    if (open) {
+      const items = menuItems(menuRef.current);
+      (initialFocus === 'last' ? items[items.length - 1] : items[0])?.focus();
+    }
+  }, [open, initialFocus]);
+
+  useEffect(() => {
+    // Start on the harmless choice.
+    if (confirm !== null) confirmRef.current?.querySelector<HTMLElement>('button')?.focus();
+  }, [confirm]);
+
+  const actions: MenuAction[] = ['chat'];
   if (LIVE.has(facts.status)) actions.push('stop');
   if (REVIVABLE.has(facts.status)) actions.push('revive', 'remove');
   if (facts.status === 'stopping') actions.push('remove');
-  if (actions.length === 0) return null;
 
   const perform = (action: MenuAction): void => {
-    setOpen(false);
-    setConfirm(null);
+    close(true);
+    if (action === 'chat') {
+      store.getState().ui.openChat(facts.id);
+      return;
+    }
     const type =
       action === 'stop' ? 'agent.stop' : action === 'revive' ? 'agent.revive' : 'agent.remove';
-    void run({ type, agentId: facts.id as never }, { failure: `${action} failed` });
+    void run({ type, agentId: facts.id as AgentId }, { failure: `${LABEL[action]} failed` });
   };
-  const LABEL: Record<MenuAction, string> = { stop: 'Stop', revive: 'Revive', remove: 'Remove' };
+
+  const openMenu = (focus: 'first' | 'last'): void => {
+    if (busy) return;
+    setConfirm(null);
+    setInitialFocus(focus);
+    setOpen(true);
+  };
+
+  const onMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    const items = menuItems(menuRef.current);
+    const index = items.findIndex((item) => item === document.activeElement);
+    let next: HTMLElement | undefined;
+    switch (event.key) {
+      case 'ArrowDown':
+        next = items[(index + 1) % items.length];
+        break;
+      case 'ArrowUp':
+        next = items[(index - 1 + items.length) % items.length];
+        break;
+      case 'Home':
+        next = items[0];
+        break;
+      case 'End':
+        next = items[items.length - 1];
+        break;
+      case 'Escape':
+        event.preventDefault();
+        close(true);
+        return;
+      case 'Tab':
+        close(false);
+        return;
+      default:
+        return;
+    }
+    event.preventDefault();
+    next?.focus();
+  };
 
   return (
     <div className="roster-menu" ref={rootRef}>
       <button
+        ref={triggerRef}
         type="button"
         className="btn btn--ghost btn--sm btn--icon roster-menu__trigger"
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`Actions for ${facts.displayName}`}
-        disabled={busy}
+        // Not `disabled`: a disabled button drops keyboard focus to <body>.
+        aria-disabled={busy}
         onClick={(event) => {
           event.stopPropagation();
-          setOpen((v) => !v);
-          setConfirm(null);
+          if (expanded) close(false);
+          else openMenu('first');
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            openMenu(event.key === 'ArrowUp' ? 'last' : 'first');
+          }
         }}
       >
         ⋯
       </button>
       {open ? (
         <div
+          ref={menuRef}
           className="roster-menu__popup"
           role="menu"
           aria-label={`Actions for ${facts.displayName}`}
+          onKeyDown={onMenuKeyDown}
         >
-          {confirm ? (
-            <div className="roster-menu__confirm">
-              <span>
-                {LABEL[confirm]} {facts.displayName}?
-              </span>
-              <div className="roster-menu__confirm-actions">
-                <button
-                  type="button"
-                  className="btn btn--sm"
-                  onClick={() => {
-                    setConfirm(null);
-                  }}
-                >
-                  Back
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--sm btn--danger"
-                  onClick={() => {
-                    perform(confirm);
-                  }}
-                >
-                  Confirm
-                </button>
-              </div>
-            </div>
-          ) : (
-            actions.map((action) => (
-              <button
-                key={action}
-                type="button"
-                role="menuitem"
-                className={`roster-menu__item${action === 'revive' ? '' : ' roster-menu__item--danger'}`}
-                onClick={() => {
-                  if (action === 'revive') perform(action);
-                  else setConfirm(action);
-                }}
-              >
-                {LABEL[action]}
-              </button>
-            ))
-          )}
+          {actions.map((action) => (
+            <button
+              key={action}
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              className={`roster-menu__item${action === 'stop' || action === 'remove' ? ' roster-menu__item--danger' : ''}`}
+              onClick={() => {
+                if (action === 'stop' || action === 'remove') {
+                  setOpen(false);
+                  setConfirm(action);
+                } else perform(action);
+              }}
+            >
+              {LABEL[action]}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {confirm !== null ? (
+        <div
+          ref={confirmRef}
+          className="roster-menu__popup roster-menu__confirm"
+          role="alertdialog"
+          aria-label={`${LABEL[confirm]} ${facts.displayName}?`}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              close(true);
+            }
+          }}
+        >
+          <span>
+            {LABEL[confirm]} {facts.displayName}?
+          </span>
+          <div className="roster-menu__confirm-actions">
+            <button
+              type="button"
+              className="btn btn--sm"
+              onClick={() => {
+                close(true);
+              }}
+            >
+              Back
+            </button>
+            <button
+              type="button"
+              className="btn btn--sm btn--danger"
+              onClick={() => {
+                perform(confirm);
+              }}
+            >
+              Confirm
+            </button>
+          </div>
         </div>
       ) : null}
     </div>
   );
+}
+
+function menuItems(menu: HTMLElement | null): HTMLElement[] {
+  return menu ? Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]')) : [];
 }
 
 function RosterRow({
@@ -148,6 +253,9 @@ function RosterRow({
     store.getState().ui.select(facts.id);
     world?.focusAgent(facts.id);
   };
+  const openChat = (): void => {
+    store.getState().ui.openChat(facts.id);
+  };
   return (
     <li className={`roster-row${selected ? ' is-selected' : ''}`} data-agent-id={facts.id}>
       <button
@@ -156,8 +264,13 @@ function RosterRow({
         aria-pressed={selected}
         aria-label={`${facts.displayName}, ${kindLabel}, ${STATUS_LABEL[facts.status]}${facts.pendingPermissionId ? ', needs permission' : ''}`}
         onClick={onSelect}
-        onDoubleClick={() => {
-          store.getState().ui.openChat(facts.id);
+        onDoubleClick={openChat}
+        onKeyDown={(event) => {
+          // Keyboard twin of double-click: Enter on the selected row opens chat.
+          if (event.key === 'Enter' && selected) {
+            event.preventDefault();
+            openChat();
+          }
         }}
       >
         <span

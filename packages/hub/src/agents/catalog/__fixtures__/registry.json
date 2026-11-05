@@ -33,6 +33,7 @@
           "linux-x86_64": {
             "archive": "https://example.com/goose-x86_64-unknown-linux-gnu.tar.bz2",
             "cmd": "./goose",
+            "sha256": "8b4f1a6d2f0c3c5e9a7b1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a",
             "args": ["acp"],
             "env": { "GOOSE_MODE": "acp" }
           }

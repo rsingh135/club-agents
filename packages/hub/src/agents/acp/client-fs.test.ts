@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -112,6 +120,27 @@ describe('client-fs sandbox', () => {
       }),
       'outside the session directory',
     );
+  });
+
+  it('rejects a dangling symlink inside the root instead of writing through it', async () => {
+    const target = join(outside, 'authorized_keys2');
+    symlinkSync(target, join(root, 'link'));
+    await rejectsInvalid(
+      fs.writeTextFile({ sessionId: 's', path: join(root, 'link'), content: 'ssh-rsa AAAA' }),
+      'dangling symlink',
+    );
+    expect(existsSync(target)).toBe(false);
+    await rejectsInvalid(
+      fs.readTextFile({ sessionId: 's', path: join(root, 'link') }),
+      'dangling symlink',
+    );
+    // Same through a dangling symlinked directory component.
+    symlinkSync(join(outside, 'nope'), join(root, 'gone'));
+    await rejectsInvalid(
+      fs.writeTextFile({ sessionId: 's', path: join(root, 'gone', 'x.txt'), content: 'x' }),
+      'dangling symlink',
+    );
+    expect(existsSync(join(outside, 'nope'))).toBe(false);
   });
 
   it('allows symlinks that stay inside the root', async () => {

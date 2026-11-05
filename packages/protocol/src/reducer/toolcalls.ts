@@ -3,6 +3,15 @@ import type { HubEventOf, ToolCallPatch } from '../schemas/events.js';
 import type { Agent, ToolCall, World } from '../schemas/world.js';
 import { putAgent, putToolCall } from './shared.js';
 
+/**
+ * A tool-call id embeds its owner (`<agentId>:<acpId>`), so an event whose
+ * `agentId` differs from the id's prefix is malformed and must not create or
+ * patch a call. Cheap prefix check; `parseToolCallId` would say the same.
+ */
+export function ownsToolCall(agent: Agent, id: ToolCallId): boolean {
+  return id.startsWith(`${agent.id}:`);
+}
+
 function listToolCall(world: World, agent: Agent, id: ToolCallId): World {
   return agent.toolCallIds.includes(id)
     ? world
@@ -65,6 +74,7 @@ export function onToolCallUpserted(world: World, event: HubEventOf<'toolCall.ups
   const agent = world.agents[event.agentId];
   if (!agent) return world;
   const { toolCallId, ...fields } = event.payload;
+  if (!ownsToolCall(agent, toolCallId)) return world;
   const existing = world.toolCalls[toolCallId];
   if (existing && existing.agentId !== agent.id) return world;
   const toolCall: ToolCall = {
@@ -82,6 +92,7 @@ export function onToolCallUpdated(world: World, event: HubEventOf<'toolCall.upda
   const agent = world.agents[event.agentId];
   if (!agent) return world;
   const { toolCallId, turnId, patch } = event.payload;
+  if (!ownsToolCall(agent, toolCallId)) return world;
   const known = world.toolCalls[toolCallId];
   if (known && known.agentId !== agent.id) return world;
   const ensured = ensureToolCall(world, agent, toolCallId, turnId, event.ts);

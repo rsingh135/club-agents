@@ -1,16 +1,19 @@
 import type { AnimName } from '../../assets/skins/contract.js';
-import type { AgentFacts } from '../bridge.js';
+import type { AgentFacts, ToolKind } from '../bridge.js';
 import type { MapData, ZoneId } from '../maps/types.js';
 
 import { dist, type Point } from './geometry.js';
 import { createRng, hashSeed, type Rng } from './rng.js';
 import {
   deriveIntent,
+  DOMINANCE_WINDOW_MS,
   dominantToolKind,
+  kindShare,
   DWELL_MS,
   type EmoteKind,
   type Intent,
   pruneSamples,
+  sampledKind,
   type ToolSample,
 } from './semantics.js';
 import type { Behaviour, EntityZone } from './SimState.js';
@@ -23,6 +26,18 @@ export const PERMISSION_FAR_PX = 600;
 export const OVERFLOW_JITTER_PX = 56;
 /** Re-target a permission approach only when the player moved this far. */
 const PERMISSION_RETARGET_PX = 64;
+/** Within this distance of its target a penguin counts as arrived (dwell starts). */
+export const ARRIVE_PX = 24;
+/**
+ * Dwell also counts as served this long after the zone decision even if the
+ * penguin never got there (blocked path), so it can never get stuck.
+ */
+export const MAX_WALK_MS = 20_000;
+/**
+ * Mid-walk between work zones, a change needs the new kind to have held this
+ * share of the whole window: a genuine switch of activity, not alternation.
+ */
+export const MIDWALK_DOMINANCE = 0.9;
 
 export interface SchedulerDecision {
   agentId: string;
@@ -73,7 +88,17 @@ interface AgentRecord {
   samples: ToolSample[];
   idleSince: number | null;
   zone: EntityZone | null;
+  /** When the zone was decided. */
   zoneEnteredAt: number;
+  /** When the penguin reached the zone's target; dwell counts from here. */
+  arrivedAt: number | null;
+  /** Behaviour the current zone was entered for. */
+  zoneBehaviour: Behaviour | null;
+  /** The permission approach chose the Gate (whether or not a slot was free). */
+  permissionAtGate: boolean;
+  lastStatus: AgentFacts['status'] | null;
+  /** Previous tick's dominant kind (wins ties). */
+  dominantKind: ToolKind | null;
   slot: { zone: ZoneId; index: number } | null;
   target: Point | null;
   permissionAnchor: Point | null;
@@ -91,7 +116,8 @@ export interface SchedulerOptions {
 /**
  * Turns agent facts into per-agent destinations/poses with anti-noise
  * hysteresis: a zone change needs the dominant tool kind over the last 4s AND
- * >= 3s dwell in the current zone, unless the intent bypasses (permission,
+ * >= 3s dwell in the current zone (between work zones: counted from arrival
+ * there), unless the intent bypasses (permission,
  * error, stop, detach, start). Owns zone slot occupancy and emote queues.
  */
 export class Scheduler {
@@ -158,6 +184,11 @@ export class Scheduler {
         idleSince: null,
         zone: null,
         zoneEnteredAt: -Infinity,
+        arrivedAt: null,
+        zoneBehaviour: null,
+        permissionAtGate: false,
+        lastStatus: null,
+        dominantKind: null,
         slot: null,
         target: null,
         permissionAnchor: null,
@@ -178,35 +209,77 @@ export class Scheduler {
   ): SchedulerDecision {
     const rec = this.record(f);
 
-    // Sample the active tool kind (only when it changes, so the array stays tiny).
+    // Sample the active kind (only when it changes, so the array stays tiny).
+    // Thought gaps count as `think`, so they compete over the window instead
+    // of flipping the zone the moment a tool call ends.
+    const kind = sampledKind(f);
     const last = rec.samples[rec.samples.length - 1];
-    if (last?.kind !== f.activeToolKind) rec.samples.push({ kind: f.activeToolKind, t: now });
+    if (last?.kind !== kind) rec.samples.push({ kind, t: now });
     pruneSamples(rec.samples, now);
 
     if (f.status === 'idle') rec.idleSince ??= now;
     else rec.idleSince = null;
 
+    // A new permission request (e.g. the next one after an approval, while the
+    // zone is still `player`) decides afresh where to wait.
+    if (f.status === 'awaiting_permission' && rec.lastStatus !== 'awaiting_permission') {
+      rec.permissionAtGate = false;
+      rec.permissionAnchor = null;
+    }
+    rec.lastStatus = f.status;
+
     // First sight has no history: trust the current tool so a reloaded page
     // drops a reading agent straight into the Library instead of the Plaza.
-    const dominantKind = rec.zone === null ? f.activeToolKind : dominantToolKind(rec.samples, now);
+    const dominantKind =
+      rec.zone === null
+        ? kind
+        : dominantToolKind(rec.samples, now, DOMINANCE_WINDOW_MS, rec.dominantKind);
+    rec.dominantKind = dominantKind;
     const intent = deriveIntent(f, { dominantKind, idleSince: rec.idleSince }, now);
 
     const desiredZone: EntityZone = intent.zone === 'stay' ? (rec.zone ?? 'plaza') : intent.zone;
-    const dwelled = now - rec.zoneEnteredAt >= DWELL_MS;
+    // Between two work zones, dwell counts from arrival: re-deciding mid-walk
+    // on alternating tools would turn a penguin around halfway between
+    // far-apart zones and it would never stand anywhere. Mid-walk it changes
+    // only for a clear switch (the new kind held ~the whole window). Leaving
+    // idle/other states for work (or work for idle) may divert any time.
+    if (
+      rec.arrivedAt === null &&
+      (pos === null || rec.target === null || dist(pos, rec.target) <= ARRIVE_PX)
+    ) {
+      rec.arrivedAt = now;
+    }
+    const sinceDecision = now - rec.zoneEnteredAt;
+    let dwelled: boolean;
+    if (rec.zoneBehaviour !== 'work' || intent.behaviour !== 'work') {
+      dwelled = sinceDecision >= DWELL_MS;
+    } else if (rec.arrivedAt !== null) {
+      dwelled = now - rec.arrivedAt >= DWELL_MS;
+    } else {
+      dwelled =
+        (sinceDecision >= DWELL_MS &&
+          kindShare(rec.samples, now, dominantKind) >= MIDWALK_DOMINANCE) ||
+        sinceDecision >= DWELL_MS + MAX_WALK_MS;
+    }
     const mayChange = intent.bypass || dwelled || rec.zone === null;
     if (desiredZone !== rec.zone && mayChange) {
-      this.enterZone(rec, f.id, desiredZone, now);
+      this.enterZone(rec, f.id, desiredZone, now, intent.behaviour);
     }
 
-    // Permission: approach the player (or the Gate when far away).
-    if (rec.zone === 'player') {
+    // Permission: approach the player (or the Gate when far away). Only while
+    // actually waiting: once approved the penguin stays where it got to
+    // instead of tailing the human for the rest of the turn.
+    if (rec.zone === 'player' && f.status === 'awaiting_permission') {
       const from = pos ?? player;
-      if (dist(from, player) > PERMISSION_FAR_PX && rec.slot?.zone !== 'gate') {
+      if (dist(from, player) > PERMISSION_FAR_PX && !rec.permissionAtGate) {
+        // Decided once: with every Gate slot taken the overflow point is
+        // jittered, so re-deciding each tick would re-path every tick.
         this.releaseSlot(rec);
+        rec.permissionAtGate = true;
         rec.slot = this.claimSlot('gate', f.id);
         rec.target = this.slotPoint(rec, 'gate');
         rec.permissionAnchor = null;
-      } else if (rec.slot?.zone !== 'gate') {
+      } else if (!rec.permissionAtGate) {
         if (!rec.permissionAnchor || dist(rec.permissionAnchor, player) > PERMISSION_RETARGET_PX) {
           rec.permissionAnchor = { ...player };
           rec.target = this.snap(standoffPoint(player, from, PERMISSION_STANDOFF_PX));
@@ -230,11 +303,20 @@ export class Scheduler {
     };
   }
 
-  private enterZone(rec: AgentRecord, agentId: string, zone: EntityZone, now: number): void {
+  private enterZone(
+    rec: AgentRecord,
+    agentId: string,
+    zone: EntityZone,
+    now: number,
+    behaviour: Behaviour,
+  ): void {
     this.releaseSlot(rec);
     rec.zone = zone;
     rec.zoneEnteredAt = now;
+    rec.zoneBehaviour = behaviour;
+    rec.arrivedAt = null;
     rec.permissionAnchor = null;
+    rec.permissionAtGate = false;
     if (zone === 'player') {
       rec.target = null; // resolved against the player position below
       return;

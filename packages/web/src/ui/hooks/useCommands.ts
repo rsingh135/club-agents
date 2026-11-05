@@ -29,7 +29,9 @@ export interface Commands {
 
 export function describeCommandError(error: unknown): string {
   if (error instanceof CommandError) {
-    if (error.code === 'timeout') return 'The hub did not answer in time.';
+    if (error.code === 'timeout') {
+      return 'The hub did not answer in time; the command may still have gone through.';
+    }
     if (error.code === 'not_connected' || error.code === 'disconnected') {
       return 'Not connected to the hub.';
     }

@@ -9,11 +9,19 @@ import type { AgentKind, KindId } from '@club-agents/protocol';
 import { HubError } from '../../errors.js';
 import type { Logger } from '../../log.js';
 import { fallbackBuiltinKinds, testAgentKind } from './builtin.js';
-import { BinaryInstaller, InstallGate, installedProbe } from './install.js';
+import {
+  BinaryInstaller,
+  describeLaunch,
+  InstallGate,
+  installedProbe,
+  launchFingerprint,
+  requiresInstallConfirmation,
+} from './install.js';
 import {
   entryToKind,
   loadRegistry,
   platformKey,
+  type BinaryDistribution,
   type PlatformKey,
   type Registry,
   type RegistryEntry,
@@ -34,8 +42,10 @@ export interface KindCatalogOptions {
 /** What the agent manager needs from the catalog. */
 export interface KindSource {
   get(kindId: KindId): AgentKind | undefined;
-  /** Gate + install; returns the kind to launch (with `installed: true`). */
+  /** Gate + install; returns the kind to launch. */
   prepareLaunch(kindId: KindId, confirmInstall: boolean | undefined): Promise<AgentKind>;
+  /** The kind launched successfully: persist the confirmation given for it. */
+  confirmLaunched?(kind: AgentKind): void;
 }
 
 export class KindCatalog implements KindSource {
@@ -48,6 +58,8 @@ export class KindCatalog implements KindSource {
   private origin: RegistryOrigin = 'none';
   private byId = new Map<string, AgentKind>();
   private entries = new Map<string, RegistryEntry>();
+  /** Confirmations given for npx kinds, persisted once the launch succeeded (id → fingerprint). */
+  private readonly pendingConfirmations = new Map<string, string>();
 
   constructor(options: KindCatalogOptions) {
     this.options = options;
@@ -101,14 +113,20 @@ export class KindCatalog implements KindSource {
   async prepareLaunch(kindId: KindId, confirmInstall: boolean | undefined): Promise<AgentKind> {
     const kind = this.byId.get(kindId);
     if (kind === undefined) throw new HubError('unknown_kind', `unknown agent kind ${kindId}`);
-    this.gate.check(kind, confirmInstall);
+    const dist = this.binaryDistribution(kindId);
+    const fingerprint = launchFingerprint(kind, dist);
+    this.gate.check(kind, fingerprint, confirmInstall, describeLaunch(kind, dist));
     if (kind.launch.type === 'binary' && kind.source === 'registry' && !kind.installed) {
       const entry = this.entries.get(kindId);
-      const dist = this.platform === null ? undefined : entry?.distribution.binary?.[this.platform];
       if (entry === undefined || dist === undefined) {
         throw new HubError('spawn_failed', `no binary distribution of ${kindId} for this platform`);
       }
       await this.installer.install(entry, dist);
+      // Only a verified, complete install records the confirmation.
+      this.gate.confirm(kind.id, fingerprint);
+    } else if (requiresInstallConfirmation(kind) && !this.gate.isConfirmed(kind.id, fingerprint)) {
+      // npx: the download happens at spawn; persist once the launch succeeded.
+      this.pendingConfirmations.set(kind.id, fingerprint);
     }
     if (kind.launch.type === 'command' && !kind.installed) {
       throw new HubError('spawn_failed', `${kind.name} is not installed (${kind.launch.cmd})`);
@@ -117,18 +135,40 @@ export class KindCatalog implements KindSource {
     return this.byId.get(kindId) ?? kind;
   }
 
+  confirmLaunched(kind: AgentKind): void {
+    const pending = this.pendingConfirmations.get(kind.id);
+    if (pending === undefined) return;
+    this.pendingConfirmations.delete(kind.id);
+    if (pending !== launchFingerprint(kind, this.binaryDistribution(kind.id))) return;
+    this.gate.confirm(kind.id, pending);
+    this.rebuild();
+  }
+
+  private binaryDistribution(kindId: string): BinaryDistribution | undefined {
+    const entry = this.entries.get(kindId);
+    return this.platform === null ? undefined : entry?.distribution.binary?.[this.platform];
+  }
+
   private rebuild(): void {
     const kinds = new Map<string, AgentKind>();
     const entries = new Map<string, RegistryEntry>();
-    const confirmed = this.gate.confirmedIds;
-    const probe = (kind: AgentKind): boolean => installedProbe(kind, confirmed);
+    const probeWith =
+      (dist: BinaryDistribution | undefined) =>
+      (kind: AgentKind): boolean =>
+        installedProbe(kind, (k) => this.gate.isConfirmed(k.id, launchFingerprint(k, dist)));
+    const probe = probeWith(undefined);
 
     if (this.registry !== null) {
       for (const entry of this.registry.agents) {
+        const dist =
+          this.platform === null ? undefined : entry.distribution.binary?.[this.platform];
         const kind = entryToKind(entry, {
           platform: this.platform,
           installRoot: this.installer.installRoot,
-          isInstalled: probe,
+          isInstalled: (k) => probeWith(k.launch.type === 'binary' ? dist : undefined)(k),
+          onRejected: (rejected, reason) => {
+            this.logger?.warn({ kindId: rejected.id, reason }, 'registry entry rejected');
+          },
         });
         if (kind === null) continue;
         kinds.set(kind.id, kind);

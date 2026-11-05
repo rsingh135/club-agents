@@ -32,23 +32,41 @@ export function testAgentKind(execPath: string = process.execPath): AgentKind {
   };
 }
 
+/**
+ * Pinned versions of the fallback npx kinds (docs/PLAN.md: `npx -y <pkg>@<ver>`).
+ * Never unpinned: after the one-time confirmation an unpinned spec would run
+ * whatever npm serves as `latest` without asking again.
+ */
+export const CLAUDE_AGENT_ACP_VERSION = '0.100.0';
+export const CODEX_ACP_VERSION = '0.16.0';
+
 /** Kinds offered when the registry cannot be loaded. `installed` is filled by the catalog. */
 export function fallbackBuiltinKinds(): AgentKind[] {
   return [
     {
       id: asKindId('claude-code'),
       name: 'Claude Code',
+      version: CLAUDE_AGENT_ACP_VERSION,
       description: "ACP wrapper for Anthropic's Claude Code (needs `claude login`).",
       source: 'builtin',
-      launch: { type: 'npx', package: '@agentclientprotocol/claude-agent-acp', args: [] },
+      launch: {
+        type: 'npx',
+        package: `@agentclientprotocol/claude-agent-acp@${CLAUDE_AGENT_ACP_VERSION}`,
+        args: [],
+      },
       installed: false,
     },
     {
       id: asKindId('codex'),
       name: 'Codex',
+      version: CODEX_ACP_VERSION,
       description: "ACP adapter for OpenAI's Codex.",
       source: 'builtin',
-      launch: { type: 'npx', package: '@zed-industries/codex-acp', args: [] },
+      launch: {
+        type: 'npx',
+        package: `@zed-industries/codex-acp@${CODEX_ACP_VERSION}`,
+        args: [],
+      },
       installed: false,
     },
     {

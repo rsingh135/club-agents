@@ -30,16 +30,22 @@ const MOVE_KEYS: Readonly<Record<string, Point>> = {
   arrowright: { x: 1, y: 0 },
 };
 
-const isEditable = (t: EventTarget | null): boolean => {
-  if (!(t instanceof HTMLElement)) return false;
-  const tag = t.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t.isContentEditable;
+/**
+ * Keys belong to the game only when no HUD control has focus: nothing focused
+ * (body / document root) or focus inside the canvas host. Otherwise Enter
+ * would also activate the focused button and arrows would hijack lists.
+ */
+const isGameTarget = (host: HTMLElement, t: EventTarget | null): boolean => {
+  if (t === null || t === document.body || t === document.documentElement || t === window) {
+    return true;
+  }
+  return t instanceof Node && host.contains(t);
 };
 
 /**
  * Pointer + keyboard input on the canvas host. Tap ground → walk; tap penguin
  * → select; double-tap penguin → chat; wheel → discrete zoom; WASD/arrows →
- * move; E/Enter → interact. Keys are ignored while typing in the HUD.
+ * move; E/Enter → interact. Keys are ignored while a HUD control has focus.
  */
 export const attachInput = (host: HTMLElement, h: InputHandlers): (() => void) => {
   let down: { x: number; y: number; t: number; id: number } | null = null;
@@ -106,7 +112,7 @@ export const attachInput = (host: HTMLElement, h: InputHandlers): (() => void) =
   };
 
   const onKeyDown = (ev: KeyboardEvent): void => {
-    if (isEditable(ev.target) || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    if (!isGameTarget(host, ev.target) || ev.metaKey || ev.ctrlKey || ev.altKey) return;
     const k = ev.key.toLowerCase();
     if (k in MOVE_KEYS) {
       ev.preventDefault();
@@ -126,12 +132,22 @@ export const attachInput = (host: HTMLElement, h: InputHandlers): (() => void) =
     if (keys.delete(k)) emitMove();
   };
 
-  const onBlur = (): void => {
+  const releaseKeys = (): void => {
     if (keys.size > 0) {
       keys.clear();
       emitMove();
     }
+  };
+
+  const onBlur = (): void => {
+    releaseKeys();
     down = null;
+  };
+
+  // Focus moving into the HUD while a key is held: the keyup goes to the HUD
+  // control, so let go now rather than walking on forever.
+  const onFocusIn = (ev: FocusEvent): void => {
+    if (!isGameTarget(host, ev.target)) releaseKeys();
   };
 
   host.addEventListener('pointerdown', onPointerDown);
@@ -141,6 +157,7 @@ export const attachInput = (host: HTMLElement, h: InputHandlers): (() => void) =
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
   window.addEventListener('blur', onBlur);
+  document.addEventListener('focusin', onFocusIn);
 
   return () => {
     host.removeEventListener('pointerdown', onPointerDown);
@@ -150,5 +167,6 @@ export const attachInput = (host: HTMLElement, h: InputHandlers): (() => void) =
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
     window.removeEventListener('blur', onBlur);
+    document.removeEventListener('focusin', onFocusIn);
   };
 };

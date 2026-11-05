@@ -2,7 +2,9 @@
  * One pending permission request. `role="alertdialog"`, one button per ACP
  * option, always-variants need a confirm step, Y/N hotkeys on the front card,
  * everything disabled while the resolve command is in flight. Focus goes to
- * the card itself, never to an allow button.
+ * the card itself (never to an allow button) and only when nothing else holds
+ * it; Y/N act on the card that holds focus, or the front card while focus is
+ * free, after a short arming delay.
  */
 import type {
   PermissionOption,
@@ -43,17 +45,44 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
 }
 
-export interface PermissionCardProps {
-  permission: PermissionRequest;
-  /** Enable Y/N keyboard shortcuts (only the front-most card should). */
-  hotkeys?: boolean;
+/** Focus is "free" when nothing in particular holds it (body or the document root). */
+function isFocusFree(element: Element | null): boolean {
+  return element === null || element === document.body || element === document.documentElement;
 }
 
-export function PermissionCard({ permission, hotkeys = false }: PermissionCardProps): JSX.Element {
+/**
+ * The card may take focus on mount only when doing so cannot hijack what the
+ * user is doing: focus is free, or it is already inside the permission stack
+ * (e.g. a sibling card just resolved and unmounted).
+ */
+function mayTakeFocus(active: Element | null): boolean {
+  return isFocusFree(active) || active?.closest('.perm-stack') != null;
+}
+
+/** Y/N are ignored for this long after a card becomes the front card. */
+export const HOTKEY_ARM_DELAY_MS = 400;
+
+export interface PermissionCardProps {
+  permission: PermissionRequest;
+  /**
+   * Front card of the stack: may take focus on mount, and its Y/N shortcuts
+   * also fire while focus is free. Any card answers Y/N while it holds focus.
+   */
+  hotkeys?: boolean;
+  /** Dead time before Y/N are armed (tests pass 0). */
+  armDelayMs?: number;
+}
+
+export function PermissionCard({
+  permission,
+  hotkeys = false,
+  armDelayMs = HOTKEY_ARM_DELAY_MS,
+}: PermissionCardProps): JSX.Element {
   const { run } = useCommands();
   const pending = usePending(`permission.resolve:${permission.id}`);
   const [confirming, setConfirming] = useState<PermissionOption | null>(null);
   const cardRef = useRef<HTMLDivElement>(null);
+  const armedAtRef = useRef(0);
 
   const context = useAppStore((state) => {
     const agent = state.hub.world.agents[permission.agentId];
@@ -65,6 +94,8 @@ export function PermissionCard({ permission, hotkeys = false }: PermissionCardPr
   }, shallowEqual);
 
   const options = sortOptions(permission.options);
+  const allowOnce = options.find((o) => o.kind === 'allow_once');
+  const rejectOnce = options.find((o) => o.kind === 'reject_once');
   const resolve = (option: PermissionOption): void => {
     setConfirming(null);
     void run(
@@ -82,30 +113,54 @@ export function PermissionCard({ permission, hotkeys = false }: PermissionCardPr
     else resolve(option);
   };
 
+  // Arm the hotkeys only after a short dead time, so a key pressed for the
+  // previous card (or mid-typing) never lands on a card that just appeared.
   useEffect(() => {
-    cardRef.current?.focus({ preventScroll: true });
-  }, [permission.id]);
+    armedAtRef.current = Date.now() + armDelayMs;
+  }, [permission.id, hotkeys, armDelayMs]);
+
+  // Take focus only when it is free (never steal it from an input or another
+  // control), and give it back to whatever held it before when we go away.
+  useEffect(() => {
+    const card = cardRef.current;
+    if (!hotkeys || !card) return undefined;
+    const previous = document.activeElement;
+    if (!mayTakeFocus(previous)) return undefined;
+    card.focus({ preventScroll: true });
+    return () => {
+      const active = document.activeElement;
+      const focusStillOurs = isFocusFree(active) || card.contains(active);
+      if (
+        focusStillOurs &&
+        previous instanceof HTMLElement &&
+        !isFocusFree(previous) &&
+        previous.isConnected
+      ) {
+        previous.focus({ preventScroll: true });
+      }
+    };
+  }, [permission.id, hotkeys]);
 
   useEffect(() => {
-    if (!hotkeys) return undefined;
     const onKey = (event: globalThis.KeyboardEvent): void => {
       if (event.metaKey || event.ctrlKey || event.altKey || isTypingTarget(event.target)) return;
-      if (pending) return;
+      const card = cardRef.current;
+      if (!card) return;
+      const target = event.target instanceof Element ? event.target : null;
+      const ours = (target !== null && card.contains(target)) || (hotkeys && isFocusFree(target));
+      if (!ours) return;
       const key = event.key.toLowerCase();
-      if (key === 'y') {
-        const option = options.find((o) => o.kind === 'allow_once');
-        if (option) {
-          event.preventDefault();
-          resolve(option);
-        }
-      } else if (key === 'n') {
-        const option = options.find((o) => o.kind === 'reject_once');
-        if (option) {
-          event.preventDefault();
-          resolve(option);
-        }
-      } else if (key === 'escape' && confirming) {
+      if (key === 'escape' && confirming) {
         setConfirming(null);
+        return;
+      }
+      // While an always-variant is being confirmed, Y/N must not resolve a
+      // different option behind the user's back.
+      if (pending || confirming || Date.now() < armedAtRef.current) return;
+      const option = key === 'y' ? allowOnce : key === 'n' ? rejectOnce : undefined;
+      if (option) {
+        event.preventDefault();
+        resolve(option);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -140,9 +195,19 @@ export function PermissionCard({ permission, hotkeys = false }: PermissionCardPr
         <h3 id={titleId} className="perm__title">
           {context.agentName} asks permission
         </h3>
-        {hotkeys ? (
+        {hotkeys && !confirming && (allowOnce || rejectOnce) ? (
           <span className="perm__keys muted">
-            <kbd>Y</kbd> allow · <kbd>N</kbd> reject
+            {allowOnce ? (
+              <>
+                <kbd>Y</kbd> allow
+              </>
+            ) : null}
+            {allowOnce && rejectOnce ? ' · ' : null}
+            {rejectOnce ? (
+              <>
+                <kbd>N</kbd> reject
+              </>
+            ) : null}
           </span>
         ) : null}
       </div>

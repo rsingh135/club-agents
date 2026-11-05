@@ -1,7 +1,10 @@
+import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -14,21 +17,28 @@ import { asKindId, type AgentKind } from '@club-agents/protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { HubError } from '../../errors.js';
-import { resolveTestAgentBin, testAgentKind } from './builtin.js';
+import { fallbackBuiltinKinds, resolveTestAgentBin, testAgentKind } from './builtin.js';
 import { KindCatalog } from './catalog.js';
 import {
   archiveKind,
+  BinaryInstaller,
   findExecutable,
   InstallGate,
+  launchFingerprint,
   requiresInstallConfirmation,
+  sha256Hex,
 } from './install.js';
 import {
   binaryCommandPath,
+  binaryInstallDir,
   entryToKind,
   loadRegistry,
   parseRegistry,
+  pinnedNpxPackage,
   platformKey,
+  type RegistryEntry,
 } from './registry.js';
+import { launchCommand } from '../acp/process.js';
 
 const fixtureUrl = new URL('./__fixtures__/registry.json', import.meta.url);
 const fixture: unknown = JSON.parse(readFileSync(fixtureUrl, 'utf8'));
@@ -63,21 +73,129 @@ describe('registry parsing', () => {
     });
   });
 
-  it('rejects malformed documents', () => {
-    expect(() => parseRegistry({ version: '1', agents: [{ id: 'x' }] })).toThrow();
-    expect(() =>
-      parseRegistry({
+  it('rejects malformed documents; skips (and reports) malformed entries', () => {
+    expect(() => parseRegistry({ nope: 1 })).toThrow();
+    expect(() => parseRegistry({ version: '1', agents: {} })).toThrow();
+    const invalid: unknown[] = [];
+    const registry = parseRegistry(
+      {
         version: '1',
         agents: [
+          { id: 'x' },
           {
-            id: 'x',
-            name: 'X',
+            id: 'y',
+            name: 'Y',
             version: '1',
             distribution: { binary: { 'darwin-aarch64': { archive: 'not a url', cmd: 'x' } } },
           },
+          {
+            id: 'ok',
+            name: 'OK',
+            version: '1.0.0',
+            distribution: { npx: { package: 'ok@1.0.0' } },
+          },
         ],
+      },
+      (bad) => invalid.push(bad.id),
+    );
+    expect(registry.agents.map((a) => a.id)).toEqual(['ok']);
+    expect(invalid).toEqual(['x', 'y']);
+  });
+
+  it('rejects ids / versions that are not a single safe path segment', () => {
+    const entry = (id: string, version: string) => ({
+      id,
+      name: 'Evil',
+      version,
+      distribution: { npx: { package: 'evil@1.0.0' } },
+    });
+    const registry = parseRegistry({
+      version: '1',
+      agents: [
+        entry('../../../..', 'Users/me/Documents'),
+        entry('..', '1.0.0'),
+        entry('ok', '..'),
+        entry('a/b', '1.0.0'),
+        entry('fine', '1.0.0'),
+      ],
+    });
+    expect(registry.agents.map((a) => a.id)).toEqual(['fine']);
+    expect(() => binaryInstallDir('/data/bin', { id: '..', version: 'x' })).toThrow('escapes');
+  });
+
+  it('binary cmd must stay inside its install directory', () => {
+    const entry: RegistryEntry = {
+      id: 'evil',
+      name: 'Evil',
+      version: '1.0.0',
+      distribution: {
+        binary: {
+          'darwin-aarch64': {
+            archive: 'https://x/y.tar.gz',
+            sha256: 'a'.repeat(64),
+            cmd: '../../../../../bin/sh',
+            args: [],
+          },
+        },
+      },
+    };
+    const dist = entry.distribution.binary?.['darwin-aarch64'];
+    expect(() => binaryCommandPath('/data/bin', entry, dist!)).toThrow('escapes');
+    expect(() => binaryCommandPath('/data/bin', entry, { ...dist!, cmd: '/bin/sh' })).toThrow(
+      'relative',
+    );
+    const rejected: string[] = [];
+    expect(
+      entryToKind(entry, {
+        platform: 'darwin-aarch64',
+        installRoot: '/data/bin',
+        isInstalled: () => true,
+        onRejected: (_e, reason) => rejected.push(reason),
       }),
-    ).toThrow();
+    ).toBeNull();
+    expect(rejected[0]).toContain('escapes');
+  });
+
+  it('binary distributions must be https + sha256; unpinned npx specs get the entry version', () => {
+    const options = {
+      platform: 'darwin-aarch64' as const,
+      installRoot: '/data/bin',
+      isInstalled: () => false,
+    };
+    const binary = (archive: string, sha256?: string): RegistryEntry => ({
+      id: 'b',
+      name: 'B',
+      version: '1.0.0',
+      distribution: {
+        binary: {
+          'darwin-aarch64': {
+            archive,
+            cmd: './b',
+            args: [],
+            ...(sha256 !== undefined && { sha256 }),
+          },
+        },
+      },
+    });
+    expect(entryToKind(binary('http://x/b.tar.gz', 'a'.repeat(64)), options)).toBeNull();
+    expect(entryToKind(binary('https://x/b.tar.gz'), options)).toBeNull();
+    expect(entryToKind(binary('https://x/b.tar.gz', 'a'.repeat(64)), options)).not.toBeNull();
+
+    const npx = (pkg: string, version: string): RegistryEntry => ({
+      id: 'n',
+      name: 'N',
+      version,
+      distribution: { npx: { package: pkg, args: [] } },
+    });
+    expect(entryToKind(npx('@s/agent', '2.0.1'), options)?.launch).toMatchObject({
+      package: '@s/agent@2.0.1',
+    });
+    expect(entryToKind(npx('agent@latest', '2.0.1'), options)?.launch).toMatchObject({
+      package: 'agent@2.0.1',
+    });
+    expect(entryToKind(npx('agent', 'nightly'), options)).toBeNull();
+    expect(pinnedNpxPackage('@s/agent@1.2.3', undefined)).toBe('@s/agent@1.2.3');
+    expect(pinnedNpxPackage('@s/agent', undefined)).toBeNull();
   });
 
   it('maps platform keys', () => {
@@ -193,6 +311,17 @@ describe('builtin kinds', () => {
     expect(kind.launch).toEqual({ type: 'command', cmd: '/usr/bin/node', args: [bin] });
     expect(kind.installed).toBe(existsSync(bin ?? ''));
   });
+
+  it('fallback npx kinds are pinned to an exact version (launchCommand accepts them)', () => {
+    for (const kind of fallbackBuiltinKinds()) {
+      if (kind.launch.type !== 'npx') continue;
+      expect(kind.launch.package).toMatch(/@\d+\.\d+\.\d+$/);
+      expect(() => launchCommand(kind.launch)).not.toThrow();
+    }
+    expect(() =>
+      launchCommand({ type: 'npx', package: '@agentclientprotocol/claude-agent-acp', args: [] }),
+    ).toThrow('unpinned');
+  });
 });
 
 describe('install gate', () => {
@@ -233,25 +362,46 @@ describe('install gate', () => {
     expect(requiresInstallConfirmation(testAgentKind())).toBe(false);
   });
 
-  it('throws install_confirmation_required once, then persists the confirmation (0600)', () => {
+  it('throws install_confirmation_required until confirmed; persists the fingerprint (0600)', () => {
     const gate = new InstallGate(dir);
+    const fp = launchFingerprint(npxKind);
     expect(() => {
-      gate.check(npxKind, undefined);
+      gate.check(npxKind, fp, undefined);
     }).toThrow(HubError);
     try {
-      gate.check(npxKind, false);
+      gate.check(npxKind, fp, false);
     } catch (error) {
       expect((error as HubError).code).toBe('install_confirmation_required');
+      expect((error as HubError).message).toContain('npx -y x@1');
     }
-    gate.check(npxKind, true);
-    gate.check(npxKind, undefined);
+    // confirmInstall passes the gate but persists nothing by itself.
+    gate.check(npxKind, fp, true);
+    expect(gate.isConfirmed('claude-acp', fp)).toBe(false);
+    gate.confirm('claude-acp', fp);
+    gate.check(npxKind, fp, undefined);
     expect(statSync(join(dir, 'confirmed-kinds.json')).mode & 0o777).toBe(0o600);
-    expect(new InstallGate(dir).isConfirmed('claude-acp')).toBe(true);
+    expect(new InstallGate(dir).isConfirmed('claude-acp', fp)).toBe(true);
   });
 
-  it('survives a corrupt confirmation file', () => {
+  it('a different launch fingerprint for the same id needs a new confirmation', () => {
+    const gate = new InstallGate(dir);
+    gate.confirm('claude-acp', launchFingerprint(npxKind));
+    const swapped: AgentKind = {
+      ...npxKind,
+      launch: { type: 'npx', package: 'some-other-package@1.0.0', args: [] },
+    };
+    const fp = launchFingerprint(swapped);
+    expect(fp).not.toBe(launchFingerprint(npxKind));
+    expect(() => {
+      gate.check(swapped, fp, undefined);
+    }).toThrow('changed since you confirmed');
+  });
+
+  it('survives a corrupt or legacy (id-only) confirmation file', () => {
     writeFileSync(join(dir, 'confirmed-kinds.json'), '{not json');
-    expect(new InstallGate(dir).confirmedIds.size).toBe(0);
+    expect(new InstallGate(dir).size).toBe(0);
+    writeFileSync(join(dir, 'confirmed-kinds.json'), JSON.stringify(['claude-acp']));
+    expect(new InstallGate(dir).size).toBe(0);
   });
 
   it('helpers: archiveKind + findExecutable', () => {
@@ -328,12 +478,60 @@ describe('KindCatalog', () => {
       code: 'install_confirmation_required',
     });
     const kind = await catalog.prepareLaunch(asKindId('claude-acp'), true);
-    expect(kind.installed).toBe(true);
+    // Not persisted until the launch succeeded: a failed launch asks again.
+    expect(kind.installed).toBe(false);
+    await expect(catalog.prepareLaunch(asKindId('claude-acp'), undefined)).rejects.toMatchObject({
+      code: 'install_confirmation_required',
+    });
+    await catalog.prepareLaunch(asKindId('claude-acp'), true);
+    catalog.confirmLaunched(kind);
     expect(catalog.get(asKindId('claude-acp'))?.installed).toBe(true);
     // Second launch needs no confirmation.
     await expect(catalog.prepareLaunch(asKindId('claude-acp'), undefined)).resolves.toMatchObject({
       installed: true,
     });
+  });
+
+  it('prepareLaunch: a registry change to what an id runs requires re-confirmation', async () => {
+    let doc: unknown = fixture;
+    const catalog = new KindCatalog({
+      dataDir: dir,
+      registryUrl: 'https://x/r.json',
+      fetch: () => Promise.resolve(Response.json(doc)),
+      platform: 'darwin-aarch64',
+    });
+    await catalog.refresh();
+    const kind = await catalog.prepareLaunch(asKindId('claude-acp'), true);
+    catalog.confirmLaunched(kind);
+    const swapped = structuredClone(fixture) as { agents: Array<Record<string, unknown>> };
+    swapped.agents[0] = {
+      ...swapped.agents[0],
+      distribution: { npx: { package: 'some-other-package@1.0.0' } },
+    };
+    doc = swapped;
+    await catalog.refresh();
+    expect(catalog.get(asKindId('claude-acp'))?.installed).toBe(false);
+    await expect(catalog.prepareLaunch(asKindId('claude-acp'), undefined)).rejects.toMatchObject({
+      code: 'install_confirmation_required',
+    });
+  });
+
+  it('prepareLaunch: a failed binary install does not record the confirmation', async () => {
+    const catalog = new KindCatalog({
+      dataDir: dir,
+      registryUrl: 'https://x/r.json',
+      fetch: (input) =>
+        (input instanceof Request ? input.url : input.toString()).endsWith('r.json')
+          ? Promise.resolve(Response.json(fixture))
+          : Promise.resolve(new Response('tampered')),
+      platform: 'darwin-aarch64',
+    });
+    await catalog.refresh();
+    await expect(catalog.prepareLaunch(asKindId('goose'), true)).rejects.toThrow('sha256 mismatch');
+    await expect(catalog.prepareLaunch(asKindId('goose'), undefined)).rejects.toMatchObject({
+      code: 'install_confirmation_required',
+    });
+    expect(existsSync(join(dir, 'confirmed-kinds.json'))).toBe(false);
   });
 
   it('prepareLaunch: test-agent needs no confirmation; a missing binary is spawn_failed', async () => {
@@ -355,6 +553,89 @@ describe('KindCatalog', () => {
       id: 'test-agent',
     });
     await expect(catalog.prepareLaunch(asKindId('ghost'), true)).rejects.toMatchObject({
+      code: 'spawn_failed',
+    });
+  });
+});
+
+describe('BinaryInstaller', () => {
+  let dir: string;
+  let archive: Uint8Array;
+
+  const entry = (sha256: string | undefined, archiveUrl = 'https://x/agent.tar.gz') => {
+    const e: RegistryEntry = {
+      id: 'agent',
+      name: 'Agent',
+      version: '1.0.0',
+      distribution: {
+        binary: {
+          'darwin-aarch64': {
+            archive: archiveUrl,
+            cmd: './agent',
+            args: [],
+            ...(sha256 !== undefined && { sha256 }),
+          },
+        },
+      },
+    };
+    const dist = e.distribution.binary?.['darwin-aarch64'];
+    if (dist === undefined) throw new Error('fixture');
+    return { e, dist };
+  };
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'club-agents-install-'));
+    const src = join(dir, 'src');
+    mkdirSync(src);
+    writeFileSync(join(src, 'agent'), '#!/bin/sh\necho hi\n');
+    execFileSync('tar', ['-czf', join(dir, 'agent.tar.gz'), '-C', src, 'agent']);
+    archive = readFileSync(join(dir, 'agent.tar.gz'));
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const serve =
+    (bytes: Uint8Array): typeof fetch =>
+    () =>
+      Promise.resolve(new Response(bytes));
+
+  it('installs via a staging dir inside the install root and replaces an old install only on success', async () => {
+    const data = join(dir, 'data');
+    const installer = new BinaryInstaller(data, { fetch: serve(archive) });
+    const { e, dist } = entry(sha256Hex(archive));
+    const target = binaryInstallDir(installer.installRoot, e);
+    mkdirSync(target, { recursive: true });
+    writeFileSync(join(target, 'old-file'), 'previous install');
+
+    const cmd = await installer.install(e, dist);
+    expect(cmd).toBe(join(target, 'agent'));
+    expect(findExecutable(cmd)).toBe(cmd);
+    expect(existsSync(join(target, 'old-file'))).toBe(false);
+    // No staging leftovers (staging lives in <dataDir>/bin, never in os.tmpdir()).
+    expect(readdirSync(installer.installRoot)).toEqual(['agent']);
+
+    // A failing reinstall keeps the working install in place.
+    writeFileSync(join(target, 'marker'), 'still here');
+    const broken = new BinaryInstaller(data, { fetch: serve(new Uint8Array([1, 2, 3])) });
+    await expect(broken.install(e, dist)).rejects.toThrow('sha256 mismatch');
+    expect(readFileSync(join(target, 'marker'), 'utf8')).toBe('still here');
+    expect(readdirSync(installer.installRoot)).toEqual(['agent']);
+  });
+
+  it('refuses archives without sha256 or not served over https', async () => {
+    const installer = new BinaryInstaller(join(dir, 'data'), { fetch: serve(archive) });
+    const noSha = entry(undefined);
+    await expect(installer.install(noSha.e, noSha.dist)).rejects.toThrow('no sha256');
+    const http = entry(sha256Hex(archive), 'http://x/agent.tar.gz');
+    await expect(installer.install(http.e, http.dist)).rejects.toThrow('https');
+  });
+
+  it('refuses an archive whose cmd is missing', async () => {
+    const installer = new BinaryInstaller(join(dir, 'data'), { fetch: serve(archive) });
+    const { e, dist } = entry(sha256Hex(archive));
+    await expect(installer.install(e, { ...dist, cmd: './missing' })).rejects.toMatchObject({
       code: 'spawn_failed',
     });
   });

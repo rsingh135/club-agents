@@ -5,6 +5,7 @@
  */
 import type { Agent, ContentBlock, Message, Turn } from '@club-agents/protocol';
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -21,7 +22,14 @@ import { useCommands, usePending } from '../hooks/useCommands.js';
 import { formatTime, kindName, PROMPTABLE, STATUS_LABEL } from '../shared/format.js';
 import { KindBadge, Spinner, StatusDot } from '../shared/widgets.js';
 import { ToolCallCard } from './ToolCallCard.js';
-import { buildTranscript, flattenRows, type Row } from './transcript.js';
+import {
+  buildTranscript,
+  flattenRows,
+  rowEqual,
+  transcriptSourceEqual,
+  transcriptSourceOf,
+  type Row,
+} from './transcript.js';
 import './ChatPanel.css';
 
 export const WINDOW_ROWS = 300;
@@ -45,7 +53,7 @@ function BlockChip({ block }: { block: ContentBlock }): JSX.Element {
   return <span className="chip">{label}</span>;
 }
 
-function MessageView({ message }: { message: Message }): JSX.Element {
+const MessageView = memo(function MessageView({ message }: { message: Message }): JSX.Element {
   const streaming = !message.complete;
   if (message.role === 'thought') {
     return (
@@ -83,7 +91,7 @@ function MessageView({ message }: { message: Message }): JSX.Element {
       {message.truncated ? <div className="chat-msg__note">Message truncated</div> : null}
     </div>
   );
-}
+});
 
 function TurnHeader({ turn, count }: { turn: Turn | null; count: number }): JSX.Element {
   if (!turn) {
@@ -111,12 +119,55 @@ function TurnHeader({ turn, count }: { turn: Turn | null; count: number }): JSX.
   );
 }
 
-function RowView({ row }: { row: Row }): JSX.Element {
-  if (row.type === 'turn') return <TurnHeader turn={row.turn} count={row.count} />;
-  return row.item.kind === 'message' ? (
-    <MessageView message={row.item.message} />
-  ) : (
-    <ToolCallCard toolCall={row.item.toolCall} />
+/** Rows whose turn/message/tool call kept its identity skip rendering. */
+const RowView = memo(
+  function RowView({ row }: { row: Row }): JSX.Element {
+    if (row.type === 'turn') return <TurnHeader turn={row.turn} count={row.count} />;
+    return row.item.kind === 'message' ? (
+      <MessageView message={row.item.message} />
+    ) : (
+      <ToolCallCard toolCall={row.item.toolCall} />
+    );
+  },
+  (prev, next) => rowEqual(prev.row, next.row),
+);
+
+const ANNOUNCE_MAX_CHARS = 400;
+
+/**
+ * Screen-reader feed: announces each agent message once, when it completes.
+ * The streaming transcript itself is not a live region (every chunk would
+ * re-announce the partial message and drown out everything else).
+ */
+function CompletedMessageAnnouncer({ agentId }: { agentId: Agent['id'] }): JSX.Element {
+  const latest = useAppStore((state) => {
+    const world = state.hub.world;
+    const ids = world.agents[agentId]?.messageIds ?? [];
+    for (let i = ids.length - 1; i >= 0; i -= 1) {
+      const id = ids[i];
+      const message = id === undefined ? undefined : world.messages[id];
+      if (message?.role === 'agent' && message.complete) return message;
+    }
+    return null;
+  });
+  // Only messages completing while we watch are news; history is not announced.
+  const [baseline] = useState(() => latest?.id ?? null);
+  const text =
+    latest && latest.id !== baseline
+      ? latest.text.length > ANNOUNCE_MAX_CHARS
+        ? `${latest.text.slice(0, ANNOUNCE_MAX_CHARS)}…`
+        : latest.text
+      : '';
+  return (
+    <div
+      className="sr-only"
+      role="status"
+      aria-label="Latest reply"
+      aria-live="polite"
+      aria-atomic="true"
+    >
+      {text}
+    </div>
   );
 }
 
@@ -204,9 +255,22 @@ function PromptBox({ agent }: { agent: Agent }): JSX.Element {
   );
 }
 
-function Transcript({ agent }: { agent: Agent }): JSX.Element {
-  const world = useAppStore((state) => state.hub.world);
-  const rows = useMemo(() => flattenRows(buildTranscript(agent, world)), [agent, world]);
+/**
+ * Subscribes only to what this agent's transcript shows, so frames carrying
+ * other agents' events neither rebuild the rows nor re-render them.
+ */
+const Transcript = memo(function Transcript({ agentId }: { agentId: Agent['id'] }): JSX.Element {
+  const source = useAppStore(
+    (state) => transcriptSourceOf(state.hub.world.agents[agentId], state.hub.world),
+    transcriptSourceEqual,
+  );
+  const store = useAppStoreApi();
+  const rows = useMemo(() => {
+    const world = store.getState().hub.world;
+    const agent = world.agents[agentId];
+    // `source` is the dependency: it changes exactly when these rows do.
+    return source && agent ? flattenRows(buildTranscript(agent, world)) : [];
+  }, [source, store, agentId]);
   const [visible, setVisible] = useState(WINDOW_ROWS);
   const hidden = Math.max(0, rows.length - visible);
   const shown = hidden > 0 ? rows.slice(hidden) : rows;
@@ -245,21 +309,17 @@ function Transcript({ agent }: { agent: Agent }): JSX.Element {
         </button>
       ) : null}
       {rows.length === 0 ? <div className="empty">No messages yet. Say hi below.</div> : null}
-      <ol
-        className="chat-list"
-        aria-label="Transcript"
-        aria-live="polite"
-        aria-relevant="additions text"
-      >
+      <ol className="chat-list" aria-label="Transcript">
         {shown.map((row) => (
           <li key={row.key} className="chat-list__row">
             <RowView row={row} />
           </li>
         ))}
       </ol>
+      <CompletedMessageAnnouncer agentId={agentId} />
     </div>
   );
-}
+});
 
 function ModeSelect({ agent }: { agent: Agent }): JSX.Element | null {
   const { run } = useCommands();
@@ -337,7 +397,7 @@ export function ChatPanel(): JSX.Element {
           ) : null}
         </div>
       ) : null}
-      <Transcript agent={agent} />
+      <Transcript key={agent.id} agentId={agent.id} />
       <PromptBox agent={agent} />
     </section>
   );

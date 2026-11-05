@@ -3,6 +3,7 @@
  */
 import { WORLD_BOUNDS, type WorldBounds } from './limits.js';
 import { MESSAGE_TEXT_MAX_CHARS } from './limits.js';
+import { protectedToolCallIds } from './reducer/shared.js';
 import type { World } from './schemas/world.js';
 
 /** Version of the persisted `World` shape; bump together with `schemas/upcast.ts`. */
@@ -33,9 +34,9 @@ const TURN_BOUND_STATUSES: ReadonlySet<string> = new Set([
  * Returns a list of human-readable invariant violations (empty = healthy).
  * Used by tests after every reducer step and by the hub as a debug assertion.
  *
- * Bounds are "soft by protected set": the current/queued turns and tool calls
- * with a pending permission are never pruned, so the hard limit is
- * `max + protected`.
+ * Bounds are "soft by protected set": the current/queued turns, tool calls
+ * with a pending permission and running tool calls of the current turn are
+ * never pruned, so the hard limit is `max + protected`.
  */
 export function checkInvariants(world: World, bounds: WorldBounds = WORLD_BOUNDS): string[] {
   const problems: string[] = [];
@@ -56,8 +57,8 @@ export function checkInvariants(world: World, bounds: WorldBounds = WORLD_BOUNDS
     if (!(perm.agentId in world.agents)) fail(`permission ${key} has unknown agent`);
     const toolCall = world.toolCalls[perm.toolCallId];
     if (!toolCall) fail(`permission ${key} references missing toolCall ${perm.toolCallId}`);
-    else if (toolCall.permissionId !== perm.id)
-      fail(`permission ${key} orphaned on ${toolCall.id}`);
+    else if (toolCall.agentId !== perm.agentId)
+      fail(`permission ${key} and toolCall ${toolCall.id} disagree on agent`);
     if ((perm.state === 'pending') !== (perm.decision === null))
       fail(`permission ${key} state/decision mismatch`);
     if ((perm.state === 'resolved') !== (perm.resolvedAt !== null))
@@ -103,8 +104,14 @@ export function checkInvariants(world: World, bounds: WorldBounds = WORLD_BOUNDS
       fail(`toolCall ${key} not listed on its agent`);
     if (!toolCall.id.startsWith(`${toolCall.agentId}:`))
       fail(`toolCall ${key} id does not embed its agent`);
-    if (toolCall.permissionId !== null && !(toolCall.permissionId in world.permissions)) {
-      fail(`toolCall ${key} references missing permission ${toolCall.permissionId}`);
+    if (toolCall.permissionId !== null) {
+      // A call may have several requests over time; the link points at the newest.
+      const permission = world.permissions[toolCall.permissionId];
+      if (!permission) {
+        fail(`toolCall ${key} references missing permission ${toolCall.permissionId}`);
+      } else if (permission.toolCallId !== toolCall.id) {
+        fail(`toolCall ${key} links permission ${permission.id} of ${permission.toolCallId}`);
+      }
     }
   }
 
@@ -151,7 +158,8 @@ export function checkInvariants(world: World, bounds: WorldBounds = WORLD_BOUNDS
       fail(`agent ${key}: ${agent.turnIds.length} turns`);
     if (agent.messageIds.length > bounds.maxMessagesPerAgent)
       fail(`agent ${key}: ${agent.messageIds.length} messages`);
-    if (agent.toolCallIds.length > bounds.maxToolCallsPerAgent + pending)
+    const protectedToolCalls = protectedToolCallIds(world, agent).size;
+    if (agent.toolCallIds.length > bounds.maxToolCallsPerAgent + protectedToolCalls)
       fail(`agent ${key}: ${agent.toolCallIds.length} toolCalls`);
   }
 

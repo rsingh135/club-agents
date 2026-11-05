@@ -2,8 +2,8 @@
  * Debug panel: raw hub events (ring of 500 while open), the selected agent's
  * plan/usage/caps, agent logs (`agent.getLogs`) and the sim's entity table.
  */
-import type { HubEvent } from '@club-agents/protocol';
-import { useEffect, useState, type JSX } from 'react';
+import type { Agent, HubEvent } from '@club-agents/protocol';
+import { memo, useEffect, useMemo, useState, type JSX } from 'react';
 
 import { useAppStore, useAppStoreApi } from '../../state/react.js';
 import { selectSelectedAgent } from '../../state/selectors.js';
@@ -21,9 +21,20 @@ const TABS: ReadonlyArray<{ id: Tab; label: string }> = [
   { id: 'sim', label: 'Sim' },
 ];
 
-function EventRow({ event }: { event: HubEvent }): JSX.Element {
+/**
+ * One event. Memoised (events are immutable, so identity is enough) and the
+ * payload is only stringified once the row is opened: with 500 rows and events
+ * streaming every frame, eager `JSON.stringify` of every payload is real work.
+ */
+const EventRow = memo(function EventRow({ event }: { event: HubEvent }): JSX.Element {
+  const [open, setOpen] = useState(false);
   return (
-    <details className="insp-event">
+    <details
+      className="insp-event"
+      onToggle={(e) => {
+        setOpen(e.currentTarget.open);
+      }}
+    >
       <summary>
         <span className="insp-event__seq">#{event.seq}</span>
         <span className="insp-event__type">{event.type}</span>
@@ -32,15 +43,15 @@ function EventRow({ event }: { event: HubEvent }): JSX.Element {
         ) : null}
         <span className="insp-event__ts muted">{formatTime(event.ts)}</span>
       </summary>
-      <pre>{stringifyJson(event.payload)}</pre>
+      {open ? <pre>{stringifyJson(event.payload)}</pre> : null}
     </details>
   );
-}
+});
 
 function EventsTab(): JSX.Element {
   const ring = useAppStore((state) => state.ui.eventRing);
   const store = useAppStoreApi();
-  const newestFirst = [...ring].reverse();
+  const newestFirst = useMemo(() => [...ring].reverse(), [ring]);
   return (
     <div className="insp-tab">
       <div className="insp-toolbar">
@@ -183,10 +194,17 @@ function AgentTab(): JSX.Element {
 
 function LogsTab(): JSX.Element {
   const agent = useAppStore(selectSelectedAgent);
-  const { run } = useCommands();
-  const [lines, setLines] = useState<string[] | null>(null);
-  const pending = usePending(agent ? `agent.getLogs:${agent.id}` : '');
   if (!agent) return <div className="empty">Select an agent to read its logs.</div>;
+  // Keyed on the agent: switching agents starts from a clean slate, and a
+  // fetch still in flight for the previous agent lands on an unmounted view.
+  return <AgentLogs key={agent.id} agent={agent} />;
+}
+
+function AgentLogs({ agent }: { agent: Agent }): JSX.Element {
+  const { run } = useCommands();
+  const store = useAppStoreApi();
+  const [lines, setLines] = useState<string[] | null>(null);
+  const pending = usePending(`agent.getLogs:${agent.id}`);
   return (
     <div className="insp-tab">
       <div className="insp-toolbar">
@@ -200,7 +218,10 @@ function LogsTab(): JSX.Element {
               { type: 'agent.getLogs', agentId: agent.id, lines: 200 },
               { failure: 'Could not fetch logs' },
             ).then((result) => {
-              if (result) setLines(result.lines);
+              // Belt and braces next to the key: never show another agent's lines.
+              if (result && store.getState().ui.selectedAgentId === agent.id) {
+                setLines(result.lines);
+              }
             });
           }}
         >

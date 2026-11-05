@@ -157,20 +157,48 @@ export class HubDatabase {
   // transactions
   // ---------------------------------------------------------------------------
 
-  /** Run `fn` atomically; nests via savepoints. */
+  /**
+   * Run `fn` atomically; nests via savepoints. `depth` changes only once the
+   * `BEGIN`/`SAVEPOINT` succeeded and is restored exactly once, so a failing
+   * `COMMIT` (disk full, I/O error, busy, deferred constraint) rolls back and
+   * leaves the connection usable; a failing rollback never masks `fn`'s error.
+   */
   transaction<T>(fn: () => T): T {
-    const name = `sp${this.depth}`;
-    this.db.exec(this.depth === 0 ? 'BEGIN' : `SAVEPOINT ${name}`);
+    const outer = this.depth === 0;
+    const name = `sp${String(this.depth)}`;
+    this.db.exec(outer ? 'BEGIN' : `SAVEPOINT ${name}`);
     this.depth += 1;
     try {
       const result = fn();
-      this.depth -= 1;
-      this.db.exec(this.depth === 0 ? 'COMMIT' : `RELEASE ${name}`);
+      this.db.exec(outer ? 'COMMIT' : `RELEASE ${name}`);
       return result;
     } catch (error) {
-      this.depth -= 1;
-      this.db.exec(this.depth === 0 ? 'ROLLBACK' : `ROLLBACK TO ${name}; RELEASE ${name}`);
+      this.rollback(outer, name);
       throw error;
+    } finally {
+      this.depth -= 1;
+    }
+  }
+
+  /** `true` while a transaction is open on the connection (diagnostics / tests). */
+  get inTransaction(): boolean {
+    return this.db.isTransaction;
+  }
+
+  private rollback(outer: boolean, name: string): void {
+    try {
+      this.db.exec(outer ? 'ROLLBACK' : `ROLLBACK TO ${name}; RELEASE ${name}`);
+    } catch {
+      // SQLite may already have rolled back (e.g. SQLITE_FULL on COMMIT). For an
+      // outer transaction make sure nothing stays open; a nested one is undone
+      // by the outer rollback when the error propagates.
+      if (outer && this.db.isTransaction) {
+        try {
+          this.db.exec('ROLLBACK');
+        } catch {
+          // Nothing more we can do; the original error is what matters.
+        }
+      }
     }
   }
 

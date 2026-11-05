@@ -20,6 +20,8 @@ export class Camera {
   private zoomIndex = ZOOM_STEPS.indexOf(1);
   private viewW = 1;
   private viewH = 1;
+  /** Device pixels per CSS pixel of the renderer (camera offsets snap to it). */
+  private res = 1;
 
   constructor(
     private readonly mapW: number,
@@ -40,6 +42,19 @@ export class Camera {
 
   get viewport(): { w: number; h: number } {
     return { w: this.viewW, h: this.viewH };
+  }
+
+  get resolution(): number {
+    return this.res;
+  }
+
+  setResolution(resolution: number): void {
+    this.res = resolution > 0 ? resolution : 1;
+  }
+
+  /** Snaps a screen (CSS px) coordinate to the device-pixel grid. */
+  snap(v: number): number {
+    return Math.round(v * this.res) / this.res;
   }
 
   setViewport(w: number, h: number): void {
@@ -84,16 +99,18 @@ export class Camera {
     }
   }
 
-  /** Container transform: integer pixel offsets at zoom 1 keep pixel art crisp. */
+  /**
+   * Container transform, offsets snapped to the device-pixel grid at every
+   * zoom: keeps pixel art crisp and gives the DOM overlay the exact same
+   * origin as the Pixi world (see `snap`).
+   */
   transform(): CameraTransform {
     const z = this.zoom;
-    let x = this.viewW / 2 - this.cx * z;
-    let y = this.viewH / 2 - this.cy * z;
-    if (z === 1) {
-      x = Math.round(x);
-      y = Math.round(y);
-    }
-    return { x, y, scale: z };
+    return {
+      x: this.snap(this.viewW / 2 - this.cx * z),
+      y: this.snap(this.viewH / 2 - this.cy * z),
+      scale: z,
+    };
   }
 
   worldToScreen(p: Point): Point {

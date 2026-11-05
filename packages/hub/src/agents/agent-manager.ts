@@ -52,6 +52,24 @@ export interface KindSource {
   get(kindId: KindId): AgentKind | undefined;
   /** Install gate + download; returns the kind to launch. Throws `HubError`. */
   prepareLaunch(kindId: KindId, confirmInstall: boolean | undefined): Promise<AgentKind>;
+  /**
+   * The kind's process started and its session is up: an install
+   * confirmation given for it may now be persisted.
+   */
+  confirmLaunched?(kind: AgentKind): void;
+}
+
+/** Result of the slow (unserialised) half of `agent.spawn`. */
+export interface PreparedSpawn {
+  readonly kind: AgentKind;
+  readonly cwd: string;
+  readonly displayName: string | undefined;
+}
+
+/** Result of the slow (unserialised) half of `agent.revive`. */
+export interface PreparedRevive {
+  readonly agentId: AgentId;
+  readonly kind: AgentKind;
 }
 
 export type Committer = (events: HubEventInput[], causationId?: string) => void;
@@ -68,9 +86,12 @@ export interface AgentManagerOptions {
   readonly autoResume?: boolean;
   readonly stopGraceMs?: number;
   readonly logRingSize?: number;
+  /** How long `agent.setMode` waits for the agent before giving up. */
+  readonly setModeTimeoutMs?: number;
 }
 
 export const DEFAULT_STOP_GRACE_MS = 5000;
+export const DEFAULT_SET_MODE_TIMEOUT_MS = 15_000;
 export const LOG_RING_SIZE = 200;
 
 /** Events only the manager may emit; adapters attempting them are dropped. */
@@ -161,6 +182,8 @@ interface AgentRecord {
   readonly logRing: string[];
   /** `false` once the process is gone or the record was superseded. */
   live: boolean;
+  /** Settles once the adapter's start finished (a handle that arrives after retirement is stopped first). */
+  started: Promise<void>;
 }
 
 class ManagedSink implements AdapterSink {
@@ -201,6 +224,7 @@ export class AgentManager {
   private readonly autoResume: boolean;
   private readonly stopGraceMs: number;
   private readonly logRingSize: number;
+  private readonly setModeTimeoutMs: number;
   private readonly records = new Map<AgentId, AgentRecord>();
   private readonly logRings = new Map<AgentId, string[]>();
   private closing = false;
@@ -216,6 +240,7 @@ export class AgentManager {
     this.autoResume = options.autoResume ?? true;
     this.stopGraceMs = options.stopGraceMs ?? DEFAULT_STOP_GRACE_MS;
     this.logRingSize = options.logRingSize ?? LOG_RING_SIZE;
+    this.setModeTimeoutMs = options.setModeTimeoutMs ?? DEFAULT_SET_MODE_TIMEOUT_MS;
   }
 
   /** Agents with a live handle (tests / diagnostics). */
@@ -227,17 +252,31 @@ export class AgentManager {
   // commands
   // ---------------------------------------------------------------------------
 
+  /** `prepareSpawn` + `commitSpawn` in one go (tests, callers without a serial section). */
   async spawn(
     cmd: Omit<HubCommandOf<'agent.spawn'>, 'type'>,
     causationId?: string,
   ): Promise<AgentId> {
+    return this.commitSpawn(await this.prepareSpawn(cmd), causationId);
+  }
+
+  /** Slow half of `agent.spawn`: validation + install gate + download. Commits nothing. */
+  async prepareSpawn(cmd: Omit<HubCommandOf<'agent.spawn'>, 'type'>): Promise<PreparedSpawn> {
     this.assertOpen();
-    const kind = await this.catalog.prepareLaunch(cmd.kindId, cmd.confirmInstall);
-    const adapter = this.spawnAdapter();
+    this.spawnAdapter();
     const cwd = validateCwd(cmd.cwd);
+    const kind = await this.catalog.prepareLaunch(cmd.kindId, cmd.confirmInstall);
+    return { kind, cwd, displayName: cmd.displayName };
+  }
+
+  /** Synchronous half of `agent.spawn`: commit `agent.spawned` and start the process. */
+  commitSpawn(prepared: PreparedSpawn, causationId?: string): AgentId {
+    this.assertOpen();
+    const adapter = this.spawnAdapter();
+    const { kind, cwd } = prepared;
     const agentId = newId('ag');
     const taken = new Set(Object.values(this.getWorld().agents).map((a) => a.displayName));
-    const displayName = cmd.displayName ?? pickDisplayName(agentId, taken);
+    const displayName = prepared.displayName ?? pickDisplayName(agentId, taken);
     this.commit(
       [
         {
@@ -345,16 +384,26 @@ export class AgentManager {
     });
   }
 
+  /** `prepareRevive` + `commitRevive` in one go. */
   async revive(agentId: AgentId, causationId?: string): Promise<void> {
+    this.commitRevive(await this.prepareRevive(agentId), causationId);
+  }
+
+  /** Slow half of `agent.revive`: state check + install gate. Commits nothing. */
+  async prepareRevive(agentId: AgentId): Promise<PreparedRevive> {
     this.assertOpen();
+    this.assertRevivable(this.requireAgent(agentId));
+    this.spawnAdapter();
+    const kind = await this.catalog.prepareLaunch(this.requireAgent(agentId).kindId, undefined);
+    return { agentId, kind };
+  }
+
+  /** Synchronous half of `agent.revive`; re-validates (the world may have moved on meanwhile). */
+  commitRevive(prepared: PreparedRevive, causationId?: string): void {
+    this.assertOpen();
+    const { agentId, kind } = prepared;
     const agent = this.requireAgent(agentId);
-    if (!TERMINAL_STATUSES.has(agent.status)) {
-      throw new HubError(
-        'invalid_state',
-        `agent is ${agent.status}; only stopped/crashed/error/detached agents can be revived`,
-      );
-    }
-    const kind = await this.catalog.prepareLaunch(agent.kindId, undefined);
+    this.assertRevivable(agent);
     const adapter = this.spawnAdapter();
     const old = this.records.get(agentId);
     if (old !== undefined) this.retire(old);
@@ -370,11 +419,12 @@ export class AgentManager {
     if (!TERMINAL_STATUSES.has(agent.status)) {
       throw new HubError('invalid_state', `agent is ${agent.status}; stop it before removing`);
     }
+    // Commit first: if persisting fails nothing changed and a retry works.
+    this.commit([{ type: 'agent.removed', agentId, payload: {} }], causationId);
     const record = this.records.get(agentId);
     if (record !== undefined) this.retire(record);
     this.records.delete(agentId);
     this.logRings.delete(agentId);
-    this.commit([{ type: 'agent.removed', agentId, payload: {} }], causationId);
   }
 
   rename(agentId: AgentId, displayName: string, causationId?: string): void {
@@ -382,9 +432,16 @@ export class AgentManager {
     this.commit([{ type: 'agent.renamed', agentId, payload: { displayName } }], causationId);
   }
 
+  /**
+   * Ask the agent to switch modes. Waits at most `setModeTimeoutMs`; an agent
+   * that does not answer gets an error notice and the command fails, instead
+   * of the request hanging forever.
+   */
   async setMode(agentId: AgentId, modeId: string): Promise<void> {
+    this.assertOpen();
     const agent = this.requireAgent(agentId);
-    const handle = this.records.get(agentId)?.handle;
+    const record = this.records.get(agentId);
+    const handle = record?.handle;
     if (handle === null || handle === undefined || TERMINAL_STATUSES.has(agent.status)) {
       throw new HubError('invalid_state', `agent is ${agent.status}`);
     }
@@ -394,7 +451,16 @@ export class AgentManager {
     if (agent.modes !== undefined && !agent.modes.availableModes.some((m) => m.id === modeId)) {
       throw new HubError('bad_command', `unknown mode ${modeId}`);
     }
-    await handle.setMode(modeId);
+    const answered = await settleWithin(handle.setMode(modeId), this.setModeTimeoutMs);
+    if (answered) return;
+    const message = `the agent did not answer session/set_mode within ${String(this.setModeTimeoutMs)}ms`;
+    this.logger.warn({ agentId, modeId }, message);
+    if (record !== undefined && record.live && !this.closing) {
+      this.commit([
+        { type: 'agent.notice', agentId, payload: { level: 'error', message, data: { modeId } } },
+      ]);
+    }
+    throw new HubError('invalid_state', message);
   }
 
   resolvePermission(
@@ -490,7 +556,16 @@ export class AgentManager {
       }
       const handle = record.handle;
       this.retire(record);
-      if (handle !== null) stops.push(this.stopHandle(record, handle, graceMs));
+      // A start still in flight: wait for it (bounded) so a late handle is stopped
+      // before the adapters shut down, instead of surviving as an orphan.
+      stops.push(
+        handle !== null
+          ? this.stopHandle(record, handle, graceMs)
+          : settleWithin(record.started, graceMs + 1000).then(
+              () => undefined,
+              () => undefined,
+            ),
+      );
     }
     await Promise.all(stops);
     await Promise.all(
@@ -508,6 +583,15 @@ export class AgentManager {
 
   private assertOpen(): void {
     if (this.closing) throw new HubError('shutting_down', 'the hub is shutting down');
+  }
+
+  private assertRevivable(agent: Agent): void {
+    if (!TERMINAL_STATUSES.has(agent.status)) {
+      throw new HubError(
+        'invalid_state',
+        `agent is ${agent.status}; only stopped/crashed/error/detached agents can be revived`,
+      );
+    }
   }
 
   private requireAgent(agentId: AgentId): Agent {
@@ -540,6 +624,8 @@ export class AgentManager {
     adapter: AgentAdapter,
     resumeSessionId: string | null,
   ): void {
+    // Never start a process the shutdown has already enumerated past.
+    this.assertOpen();
     const ring = this.ring(agentId);
     const record: AgentRecord = {
       agentId,
@@ -550,6 +636,7 @@ export class AgentManager {
       pendingPermissions: new Map(),
       logRing: ring,
       live: true,
+      started: Promise.resolve(),
       sink: new ManagedSink(
         (ev) => {
           this.onAdapterEvent(record, ev);
@@ -576,13 +663,14 @@ export class AgentManager {
         : adapter.attach === undefined
           ? Promise.reject(new HubError('not_supported', 'adapter cannot attach'))
           : adapter.attach({ ...req, sessionId: resumeSessionId }, record.sink);
-    starting.then(
-      (handle) => {
-        if (!record.live || this.records.get(agentId) !== record) {
-          void handle.stop({ graceMs: this.stopGraceMs }).catch(() => undefined);
+    record.started = starting.then(
+      async (handle) => {
+        if (!record.live || this.records.get(agentId) !== record || this.closing) {
+          await this.stopHandle(record, handle);
           return;
         }
         record.handle = handle;
+        this.catalog.confirmLaunched?.(kind);
         this.pump(agentId);
       },
       (error: unknown) => {
@@ -778,6 +866,25 @@ function spawnedPayload(
     appearance: agent.appearance,
     cwd: agent.cwd,
   };
+}
+
+/** `true` when `promise` fulfilled within `ms`, `false` on timeout; rejects with its error. */
+function settleWithin(promise: Promise<unknown>, ms: number): Promise<boolean> {
+  return new Promise<boolean>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      resolve(false);
+    }, ms);
+    promise.then(
+      () => {
+        clearTimeout(timer);
+        resolve(true);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      },
+    );
+  });
 }
 
 function validateCwd(cwd: string): string {

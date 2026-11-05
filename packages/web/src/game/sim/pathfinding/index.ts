@@ -45,6 +45,12 @@ export const createNavMeshFromGrid = (grid: NavGrid): NavMesh => {
 
     const cp = findCellPath(grid, startCell, goalCell);
     if (!cp) return [];
+    if (cp.cells.length === 1) {
+      // Same cell: still walk the few px to the exact point (the generic path
+      // below would overwrite `start` with the goal and then drop it).
+      if (!cp.reachedGoal) return [];
+      return Math.hypot(goalExact.x - start.x, goalExact.y - start.y) > 0.5 ? [goalExact] : [];
+    }
     const pts: Point[] = cp.cells.map((c) => cellCenter(grid, c));
     pts[0] = start;
     if (cp.reachedGoal) pts[pts.length - 1] = goalExact;

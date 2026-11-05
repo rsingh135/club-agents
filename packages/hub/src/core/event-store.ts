@@ -34,13 +34,22 @@ export class EventStore {
     return this.db.minSeq();
   }
 
-  /** Stamp and persist `inputs` in one transaction; returns the stored events in order. */
-  append(inputs: readonly HubEventInput[]): HubEvent[] {
+  /**
+   * Stamp and persist `inputs` in one transaction; returns the stored events
+   * in order. `inTransaction` runs after the inserts, inside the same
+   * transaction: whatever it writes commits (or rolls back) together with the
+   * events, and a throw from it aborts the append.
+   */
+  append(
+    inputs: readonly HubEventInput[],
+    inTransaction?: (events: readonly HubEvent[]) => void,
+  ): HubEvent[] {
     if (inputs.length === 0) return [];
     const ts = this.now();
     const events = inputs.map((input, i) => sequenceEvent(input, this.headSeq + 1 + i, ts));
     this.db.transaction(() => {
       for (const event of events) this.db.insertEvent(event);
+      inTransaction?.(events);
     });
     this.headSeq += events.length;
     return events;

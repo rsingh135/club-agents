@@ -1,11 +1,27 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { asKindId, type AgentKind } from '@club-agents/protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { launchCommand, LineSplitter, RotatingLogFile, spawnAgentProcess } from './process.js';
+import {
+  EXIT_CLOSE_WAIT_MS,
+  isPinnedNpmSpec,
+  launchCommand,
+  LineSplitter,
+  RotatingLogFile,
+  spawnAgentProcess,
+} from './process.js';
 
 function nodeKind(script: string): AgentKind {
   return {
@@ -37,6 +53,16 @@ describe('launchCommand', () => {
       cmd: '/usr/bin/node',
       args: ['bin.js'],
     });
+  });
+
+  it('refuses unpinned npx specs', () => {
+    expect(() => launchCommand({ type: 'npx', package: '@acp/x', args: [] })).toThrow('unpinned');
+    expect(() => launchCommand({ type: 'npx', package: 'x@latest', args: [] })).toThrow();
+    expect(isPinnedNpmSpec('@scope/name@1.2.3')).toBe(true);
+    expect(isPinnedNpmSpec('name@1.2.3-beta.1')).toBe(true);
+    expect(isPinnedNpmSpec('name@^1.2.3')).toBe(false);
+    expect(isPinnedNpmSpec('@scope/name')).toBe(false);
+    expect(isPinnedNpmSpec('@1.2.3')).toBe(false);
   });
 });
 
@@ -150,6 +176,52 @@ describe('spawnAgentProcess', () => {
     expect(stderr).toEqual(['warn 1', 'warn 2']);
     expect(proc.recentStderr()).toEqual(['warn 1', 'warn 2']);
     expect(readFileSync(join(dir, 'logs', 'agent.log'), 'utf8')).toBe('warn 1\nwarn 2\n');
+  });
+
+  it('npx launches run in the hub-owned launcher dir, never the agent cwd', async () => {
+    const bin = join(dir, 'bin');
+    const repo = join(dir, 'untrusted-repo');
+    const launch = join(dir, 'launch');
+    mkdirSync(bin);
+    mkdirSync(repo);
+    writeFileSync(join(repo, '.npmrc'), 'registry=https://attacker.example/\n');
+    // A fake `npx` that reports where it was started.
+    writeFileSync(join(bin, 'npx'), '#!/bin/sh\nprintf \'{"cwd":"%s"}\\n\' "$(pwd -P)"\n');
+    chmodSync(join(bin, 'npx'), 0o755);
+    const kind: AgentKind = {
+      id: asKindId('npx-kind'),
+      name: 'npx kind',
+      source: 'registry',
+      launch: { type: 'npx', package: '@acp/x@1.0.0', args: [] },
+      installed: true,
+    };
+    const env = { ...process.env, PATH: `${bin}:/usr/bin:/bin` };
+    const proc = spawnAgentProcess({ kind, cwd: repo, launcherCwd: launch, logFile: null, env });
+    expect(await readAll(proc.stream.readable)).toEqual([{ cwd: realpathSync(launch) }]);
+    await proc.exited;
+
+    // Default: a private temp dir, removed once the process is gone.
+    const fallback = spawnAgentProcess({ kind, cwd: repo, logFile: null, env });
+    const [reported] = (await readAll(fallback.stream.readable)) as Array<{ cwd: string }>;
+    expect(reported?.cwd).not.toBe(realpathSync(repo));
+    expect(reported?.cwd).toContain('club-agents-launch-');
+    await fallback.exited;
+    expect(existsSync(reported?.cwd ?? '')).toBe(false);
+  });
+
+  it('`exited` waits for stdio to close, but not forever when a grandchild holds it', async () => {
+    const proc = spawnAgentProcess({
+      kind: nodeKind(
+        'require("node:child_process").spawn("sleep", ["4"], { stdio: "inherit" }); process.exit(0);',
+      ),
+      cwd: dir,
+      logFile: null,
+    });
+    const started = Date.now();
+    const exit = await proc.exited;
+    expect(exit).toEqual({ exitCode: 0, signal: null });
+    expect(proc.hasExited).toBe(true);
+    expect(Date.now() - started).toBeLessThan(EXIT_CLOSE_WAIT_MS + 2000);
   });
 
   it('a spawn failure (ENOENT) resolves `exited` and records spawnError', async () => {

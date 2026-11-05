@@ -1,15 +1,16 @@
 /**
  * Deterministic per-agent bounds. Oldest entries go first; the current and
- * queued turns and tool calls with a pending permission are protected (the
- * invariants need them), so the hard cap is `max + protected`.
+ * queued turns, tool calls with a pending permission and still-running tool
+ * calls of the current turn are protected (see `protectedToolCallIds`), so the
+ * hard cap is `max + protected`.
  *
  * Independent bounds: a message or tool call may outlive its turn's record.
- * A pruned tool call takes its (resolved) permission with it.
+ * A pruned tool call takes its (resolved) permissions with it.
  */
 import type { AgentId } from '../ids.js';
 import type { WorldBounds } from '../limits.js';
 import type { World } from '../schemas/world.js';
-import { omitKeys, putAgent } from './shared.js';
+import { omitKeys, protectedToolCallIds, putAgent } from './shared.js';
 
 export function prune(world: World, agentId: AgentId, bounds: WorldBounds): World {
   const agent = world.agents[agentId];
@@ -44,19 +45,19 @@ export function prune(world: World, agentId: AgentId, bounds: WorldBounds): Worl
 
   const toolCallExcess = current.toolCallIds.length - bounds.maxToolCallsPerAgent;
   if (toolCallExcess > 0) {
+    const protectedIds = protectedToolCallIds(next, current);
     const victims = new Set<string>();
-    const permissionVictims = new Set<string>();
     for (const id of current.toolCallIds) {
       if (victims.size >= toolCallExcess) break;
-      const toolCall = next.toolCalls[id];
-      if (toolCall?.permissionId) {
-        const permission = next.permissions[toolCall.permissionId];
-        if (permission?.state === 'pending') continue;
-        permissionVictims.add(toolCall.permissionId);
-      }
+      if (protectedIds.has(id)) continue;
       victims.add(id);
     }
     if (victims.size > 0) {
+      const permissionVictims = new Set<string>();
+      for (const permission of Object.values(next.permissions)) {
+        if (permission.agentId === current.id && victims.has(permission.toolCallId))
+          permissionVictims.add(permission.id);
+      }
       next = {
         ...next,
         toolCalls: omitKeys(next.toolCalls, victims),

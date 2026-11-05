@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { fakeAgentId, fakeTurnId, stamp } from './__fixtures__/scenario.js';
+import {
+  fakeAgentId,
+  fakePermissionId,
+  fakeToolCallId,
+  fakeTurnId,
+  stamp,
+} from './__fixtures__/scenario.js';
 import type { Agent } from './schemas/world.js';
 import { SCHEMA_VERSION, WORLD_SCHEMA_VERSION, checkInvariants, emptyWorld } from './world.js';
 
@@ -77,5 +83,72 @@ describe('checkInvariants', () => {
     expect(problems.join('\n')).toMatch(/0 pending permissions/);
     expect(problems.join('\n')).toMatch(/currentTurnId missing/);
     expect(problems.join('\n')).toMatch(/dangling/);
+  });
+});
+
+describe('checkInvariants: tool call / permission links', () => {
+  it('flags a tool call whose permissionId points at another call, and a permission on a foreign call', () => {
+    const { worlds } = stamp(emptyWorld(), [
+      {
+        type: 'agent.spawned',
+        agentId: agent,
+        payload: {
+          kindId: 'k' as Agent['kindId'],
+          adapter: 'acp',
+          displayName: 'P',
+          appearance: { color: 1, seed: 1 },
+          cwd: '/',
+        },
+      },
+      {
+        type: 'agent.ready',
+        agentId: agent,
+        payload: {
+          sessionId: 's',
+          caps: { prompt: true, cancel: true, setMode: false, loadSession: false, resume: false },
+        },
+      },
+      { type: 'turn.started', agentId: agent, payload: { turnId: fakeTurnId(1) } },
+      {
+        type: 'permission.requested',
+        agentId: agent,
+        payload: {
+          permissionId: fakePermissionId(1),
+          toolCallId: fakeToolCallId(agent, 1),
+          turnId: fakeTurnId(1),
+          options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }],
+        },
+      },
+      {
+        type: 'permission.requested',
+        agentId: agent,
+        payload: {
+          permissionId: fakePermissionId(2),
+          toolCallId: fakeToolCallId(agent, 2),
+          turnId: fakeTurnId(1),
+          options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }],
+        },
+      },
+    ]);
+    const world = worlds.at(-1)!;
+    expect(checkInvariants(world)).toEqual([]);
+    const c1 = fakeToolCallId(agent, 1);
+    const crossLinked = {
+      ...world,
+      toolCalls: {
+        ...world.toolCalls,
+        [c1]: { ...world.toolCalls[c1]!, permissionId: fakePermissionId(2) },
+      },
+    };
+    expect(checkInvariants(crossLinked).join('\n')).toMatch(/links permission .* of /);
+    const p1 = fakePermissionId(1);
+    const foreignAgent = {
+      ...world,
+      permissions: {
+        ...world.permissions,
+        [p1]: { ...world.permissions[p1]!, agentId: fakeAgentId(2) },
+      },
+    };
+    expect(checkInvariants(foreignAgent).join('\n')).toMatch(/disagree on agent/);
   });
 });
