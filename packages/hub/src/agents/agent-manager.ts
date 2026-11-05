@@ -47,6 +47,31 @@ import {
   type TurnOutcome,
 } from './adapter.js';
 
+/**
+ * The prompt as a complete `user` message, so transcripts show what was asked.
+ * ACP agents do not echo prompts back (`user_message_chunk` only arrives during
+ * `session/load` replay, which the adapter drops), so the hub records them.
+ */
+function userMessageEvents(
+  agentId: AgentId,
+  turnId: TurnId,
+  blocks: readonly ContentBlock[],
+): HubEventInput[] {
+  if (blocks.length === 0) return [];
+  const messageId = newId('msg');
+  const text = blocks.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n');
+  const others = blocks.filter((b) => b.type !== 'text');
+  return [
+    { type: 'message.appended', agentId, payload: { messageId, turnId, role: 'user', text } },
+    ...others.map((block): HubEventInput => ({
+      type: 'message.blockAdded',
+      agentId,
+      payload: { messageId, turnId, role: 'user', block },
+    })),
+    { type: 'message.completed', agentId, payload: { messageId } },
+  ];
+}
+
 /** What the manager needs from the kind catalog (implemented by `catalog/catalog.ts`). */
 export interface KindSource {
   get(kindId: KindId): AgentKind | undefined;
@@ -314,7 +339,10 @@ export class AgentManager {
     }
     const turnId = newId('tn');
     this.commit(
-      [{ type: 'turn.queued', agentId, payload: { turnId, blocks: [...blocks] } }],
+      [
+        { type: 'turn.queued', agentId, payload: { turnId, blocks: [...blocks] } },
+        ...userMessageEvents(agentId, turnId, blocks),
+      ],
       causationId,
     );
     record.queue.push({ turnId, blocks });

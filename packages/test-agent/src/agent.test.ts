@@ -295,6 +295,21 @@ describe('runAgent', () => {
     expect(await h.prompt(await h.newSession(), 'x')).toBe('end_turn');
   });
 
+  it('keeps scripted tool call ids unique within a session when a turn repeats', async () => {
+    const h = start({
+      turns: [{ steps: [{ type: 'tool', id: 'read-1', title: 'Read', kind: 'read' }] }],
+    });
+    await h.initialize();
+    const sessionId = await h.newSession();
+    await h.prompt(sessionId, 'one');
+    await h.prompt(sessionId, 'two');
+    await h.prompt(sessionId, 'three');
+    const ids = h.updates.flatMap((u) =>
+      u.update.sessionUpdate === 'tool_call' ? [u.update.toolCallId] : [],
+    );
+    expect(ids).toEqual(['read-1', 'read-1~2', 'read-1~3']);
+  });
+
   describe('permission: ask', () => {
     const script: ScriptInput = {
       turns: [

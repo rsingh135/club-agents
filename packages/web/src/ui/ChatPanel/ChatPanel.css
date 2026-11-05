@@ -21,6 +21,10 @@
 }
 
 .chat-scroll {
+  /* Containing block for the sr-only live region: otherwise it is placed
+     against the page at its scrolled-down static position and the whole page
+     grows a scrollbar. */
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;

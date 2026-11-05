@@ -24,6 +24,8 @@ export interface Zone {
   slots: readonly Point[];
   /** Where the zone label is painted. */
   label: Point;
+  /** Radii of the painted ground marker, centred just below the centroid. */
+  marker: { rx: number; ry: number };
 }
 
 export type PropKind =

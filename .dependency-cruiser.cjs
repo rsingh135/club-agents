@@ -29,8 +29,8 @@ module.exports = {
       name: 'protocol-imports-only-zod',
       severity: 'error',
       comment:
-        'packages/protocol may import only zod (and ulid for ids). No node builtins, no other packages.',
-      from: { path: '^packages/protocol/src' },
+        'packages/protocol may import only zod (and ulid for ids). No node builtins, no other packages. Test files may also use their test tooling (vitest, fast-check).',
+      from: { path: '^packages/protocol/src', pathNot: '\\.test\\.ts$' },
       to: {
         pathNot: ['^packages/protocol/src', 'node_modules/(zod|ulid)/'],
       },

@@ -66,12 +66,24 @@ const ring = (cx: number, cy: number, radius: number, n: number): Point[] => {
   return pts;
 };
 
-const zone = (id: ZoneId, name: string, centroid: Point, slots: Point[], label?: Point): Zone => ({
+const DEFAULT_MARKER = { rx: 120, ry: 56 } as const;
+/** Gate and Dock sit 110px apart: flatter markers keep them from overlapping. */
+const NARROW_MARKER = { rx: 110, ry: 38 } as const;
+
+const zone = (
+  id: ZoneId,
+  name: string,
+  centroid: Point,
+  slots: Point[],
+  label?: Point,
+  marker: Zone['marker'] = DEFAULT_MARKER,
+): Zone => ({
   id,
   name,
   centroid,
   slots,
   label: label ?? { x: centroid.x, y: centroid.y - 110 },
+  marker,
 });
 
 export const ISLAND_ZONES: Readonly<Record<ZoneId, Zone>> = {
@@ -92,9 +104,17 @@ export const ISLAND_ZONES: Readonly<Record<ZoneId, Zone>> = {
     'Plaza',
     { x: 1200, y: 690 },
     [...ring(1200, 690, 80, 8), ...ring(1200, 690, 150, 8)],
-    { x: 1200, y: 540 },
+    { x: 1200, y: 480 },
   ),
-  gate: zone('gate', 'Gate', { x: 1200, y: 975 }, grid(1200, 975, 5, 1, 44), { x: 1200, y: 1040 }),
+  gate: zone(
+    'gate',
+    'Gate',
+    { x: 1200, y: 975 },
+    grid(1200, 975, 5, 1, 44),
+    // Between the gate posts, like a sign: below would sit under Dock penguins.
+    { x: 1200, y: 900 },
+    NARROW_MARKER,
+  ),
   boiler_room: zone('boiler_room', 'Boiler Room', { x: 1990, y: 800 }, grid(1990, 805, 3, 2, 44), {
     x: 1990,
     y: 660,
@@ -103,10 +123,14 @@ export const ISLAND_ZONES: Readonly<Record<ZoneId, Zone>> = {
     x: 450,
     y: 850,
   }),
-  dock: zone('dock', 'Dock', { x: 1200, y: 1085 }, grid(1200, 1085, 5, 1, 40), {
-    x: 1200,
-    y: 1200,
-  }),
+  dock: zone(
+    'dock',
+    'Dock',
+    { x: 1200, y: 1085 },
+    grid(1200, 1085, 5, 1, 40),
+    { x: 1200, y: 1200 },
+    NARROW_MARKER,
+  ),
 };
 
 const prop = (

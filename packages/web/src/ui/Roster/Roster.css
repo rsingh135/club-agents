@@ -5,6 +5,10 @@
   min-height: 0;
 }
 .roster-list {
+  position: relative; /* contain the rows' sr-only status text (see .chat-scroll) */
+  /* Fill the panel: row menus pop over the empty space instead of being clipped. */
+  flex: 1;
+  min-height: 0;
   list-style: none;
   margin: 0;
   padding: 6px;

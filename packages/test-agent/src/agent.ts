@@ -59,6 +59,8 @@ interface SessionState {
   /** Aborts the step loop of the in-flight prompt; null when idle. */
   activeTurn: AbortController | null;
   toolCounter: number;
+  /** Tool call ids already sent: ACP ids must be unique within a session. */
+  usedToolIds: Set<string>;
 }
 
 interface TurnContext {
@@ -143,7 +145,13 @@ export function createAgentApp(script: Script, options: RunAgentOptions = {}): A
   };
 
   const openSession = (id: string, cwd: string): SessionState => {
-    const session: SessionState = { id, cwd, activeTurn: null, toolCounter: 0 };
+    const session: SessionState = {
+      id,
+      cwd,
+      activeTurn: null,
+      toolCounter: 0,
+      usedToolIds: new Set<string>(),
+    };
     sessions.set(id, session);
     return session;
   };
@@ -200,7 +208,13 @@ export function createAgentApp(script: Script, options: RunAgentOptions = {}): A
     }));
 
   const runTool = async (ctx: TurnContext, step: Step & { type: 'tool' }): Promise<StepOutcome> => {
-    const toolCallId = step.id ?? `call_${String(++ctx.session.toolCounter)}`;
+    // Scripted ids repeat when a turn script runs again; keep them session-unique
+    // (first use keeps the scripted id verbatim).
+    const base = step.id ?? `call_${String(++ctx.session.toolCounter)}`;
+    let toolCallId = base;
+    for (let n = 2; ctx.session.usedToolIds.has(toolCallId); n++)
+      toolCallId = `${base}~${String(n)}`;
+    ctx.session.usedToolIds.add(toolCallId);
     const locations = toLocations(ctx, step);
     await notify(ctx, {
       sessionUpdate: 'tool_call',

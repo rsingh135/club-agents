@@ -12,7 +12,7 @@ import {
 } from '../../state/testing/worldBuilder.js';
 import { suggestName } from './names.js';
 import { isAbsolutePath, loadRecentCwds, rememberCwd } from './recentCwds.js';
-import { SpawnDialog, validateSpawn } from './SpawnDialog.js';
+import { launchSummary, SpawnDialog, validateSpawn } from './SpawnDialog.js';
 
 function memStorage() {
   const map = new Map<string, string>();
@@ -142,5 +142,20 @@ describe('SpawnDialog', () => {
     });
     await user.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalled();
+  });
+});
+
+describe('launchSummary', () => {
+  it('shows the pinned npx spec once (no doubled version)', () => {
+    expect(
+      launchSummary({
+        id: 'claude-acp' as never,
+        name: 'Claude Agent',
+        version: '0.100.0',
+        source: 'registry',
+        launch: { type: 'npx', package: '@agentclientprotocol/claude-agent-acp@0.100.0', args: [] },
+        installed: false,
+      }),
+    ).toBe('npx @agentclientprotocol/claude-agent-acp@0.100.0');
   });
 });

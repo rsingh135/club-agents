@@ -38,10 +38,11 @@ export function validateSpawn(input: {
   return errors;
 }
 
-function launchSummary(kind: AgentKind): string {
+/** The command the hub will run. npx packages arrive pinned (`name@version`) from the hub. */
+export function launchSummary(kind: AgentKind): string {
   switch (kind.launch.type) {
     case 'npx':
-      return `npx ${kind.launch.package}${kind.version ? `@${kind.version}` : ''} ${kind.launch.args.join(' ')}`.trim();
+      return `npx ${kind.launch.package} ${kind.launch.args.join(' ')}`.trim();
     case 'binary':
     case 'command':
       return `${kind.launch.cmd} ${kind.launch.args.join(' ')}`.trim();
@@ -270,7 +271,10 @@ export function SpawnDialog({ onClose, storage }: SpawnDialogProps): JSX.Element
                       setCwd(item);
                     }}
                   >
-                    {item}
+                    {/* Ellipsis on the left keeps the meaningful tail of long paths. */}
+                    <span className="spawn__recent-text">
+                      <bdi>{item}</bdi>
+                    </span>
                   </button>
                 ))}
               </div>

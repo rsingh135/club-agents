@@ -146,7 +146,15 @@ describe('AgentManager', () => {
   it('full turn: prompt → tool call → permission → resolve → end_turn', async () => {
     const agentId = await spawnIdle(h);
     const turnId = h.manager.prompt(agentId, [{ type: 'text', text: 'hi' }], 'cmd-prompt');
-    expect(h.types(2)).toEqual(['turn.queued', 'turn.started']);
+    expect(h.types(2)).toEqual([
+      'turn.queued',
+      'message.appended',
+      'message.completed',
+      'turn.started',
+    ]);
+    // The prompt is recorded as a complete user message in the turn.
+    const userMessages = Object.values(h.world().messages).filter((m) => m.role === 'user');
+    expect(userMessages).toMatchObject([{ turnId, text: 'hi', complete: true }]);
     expect(h.world().agents[agentId]).toMatchObject({ status: 'busy', currentTurnId: turnId });
     const handle = h.adapter.latest();
     expect(handle.prompts[0]).toEqual({ turnId, blocks: [{ type: 'text', text: 'hi' }] });
@@ -172,7 +180,7 @@ describe('AgentManager', () => {
     expect(h.world().agents[agentId]).toMatchObject({ status: 'idle', currentTurnId: null });
     expect(h.world().turns[turnId]).toMatchObject({ stopReason: 'end_turn' });
     expect(h.world().messages[M1]).toMatchObject({ text: 'hello', complete: true });
-    expect(h.types(4)).toEqual([
+    expect(h.types(6)).toEqual([
       'message.appended',
       'toolCall.upserted',
       'permission.requested',

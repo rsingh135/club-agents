@@ -18,6 +18,9 @@ export const PALETTE = {
   label: 0x2a3b4c,
 } as const;
 
+/** Zone markers sit slightly below the centroid, under the penguins' feet. */
+export const MARKER_OFFSET_Y = 10;
+
 /**
  * Procedurally painted island so the world is coherent before real art lands.
  * Everything vector is baked into one texture (one draw call); labels stay as
@@ -76,11 +79,12 @@ export const createBackground = (renderer: Renderer, map: MapData, rng: Rng): Co
 
   // Zone markers (soft discs).
   for (const zone of Object.values(z)) {
-    g.ellipse(zone.centroid.x, zone.centroid.y + 10, 120, 56).fill({
+    const { rx, ry } = zone.marker;
+    g.ellipse(zone.centroid.x, zone.centroid.y + MARKER_OFFSET_Y, rx, ry).fill({
       color: PALETTE.zoneMarker,
       alpha: 0.45,
     });
-    g.ellipse(zone.centroid.x, zone.centroid.y + 10, 120, 56).stroke({
+    g.ellipse(zone.centroid.x, zone.centroid.y + MARKER_OFFSET_Y, rx, ry).stroke({
       width: 3,
       color: PALETTE.iceEdge,
       alpha: 0.9,

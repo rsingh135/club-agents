@@ -107,7 +107,7 @@ describe('Scheduler zone hysteresis', () => {
 });
 
 describe('Scheduler bypasses', () => {
-  it('awaiting_permission walks to 48px from the player immediately', () => {
+  it('awaiting_permission walks beside the player immediately', () => {
     const h = new Harness();
     h.positions.set('ag_1', { x: 1200, y: 600 });
     h.run([facts({ activeToolKind: 'read' })], 200);
@@ -120,8 +120,8 @@ describe('Scheduler bypasses', () => {
     expect(d.behaviour).toBe('permission');
     if (!d.target) throw new Error('expected a target');
     expect(dist(d.target, h.player)).toBeCloseTo(PERMISSION_STANDOFF_PX, 0);
-    // Approaches from the side the penguin is on.
-    expect(d.target.y).toBeLessThan(h.player.y);
+    // Level with the player (nameplates never cover a body), never stacked.
+    expect(d.target.y).toBe(h.player.y);
   });
 
   it('awaiting_permission from far away goes to a Gate slot instead', () => {
@@ -130,6 +130,19 @@ describe('Scheduler bypasses', () => {
     const d = get(h.tick([facts({ status: 'awaiting_permission' })]), 'ag_1');
     expect(d.zone).toBe('player');
     expect(d.target).toEqual(ISLAND.zones.gate.slots[0]);
+  });
+
+  it('a Gate-bound waiting penguin comes on to the player once it is near', () => {
+    const h = new Harness();
+    // Still out on the boat when it asked: far, so the Gate.
+    h.positions.set('ag_1', { x: 1700, y: 1330 });
+    const asked = get(h.tick([facts({ status: 'awaiting_permission' })]), 'ag_1');
+    expect(asked.target).toEqual(ISLAND.zones.gate.slots[0]);
+    // Reached the Gate, a couple of hundred px from the player: walk over.
+    h.positions.set('ag_1', ISLAND.zones.gate.slots[0] ?? { x: 0, y: 0 });
+    const near = get(h.tick([facts({ status: 'awaiting_permission' })]), 'ag_1');
+    if (!near.target) throw new Error('expected a target');
+    expect(dist(near.target, h.player)).toBeCloseTo(PERMISSION_STANDOFF_PX, 0);
   });
 
   it('does not re-target for small player movements', () => {
@@ -237,9 +250,11 @@ describe('EmoteQueue', () => {
 });
 
 describe('standoffPoint', () => {
-  it('lands `standoff` px from the anchor towards `from`', () => {
-    const p = standoffPoint({ x: 0, y: 0 }, { x: 100, y: 0 }, 48);
-    expect(p).toEqual({ x: 48, y: 0 });
+  it('lands `standoff` px beside the anchor, on the side `from` approaches', () => {
+    expect(standoffPoint({ x: 0, y: 0 }, { x: 100, y: -300 }, 48)).toEqual({ x: 48, y: 0 });
+    expect(standoffPoint({ x: 0, y: 0 }, { x: -5, y: 300 }, 48)).toEqual({ x: -48, y: 0 });
+    // Straight above / on top: right-hand side, never stacked vertically.
+    expect(standoffPoint({ x: 0, y: 0 }, { x: 0, y: -200 }, 48)).toEqual({ x: 48, y: 0 });
     const q = standoffPoint({ x: 0, y: 0 }, { x: 0, y: 0 }, 48);
     expect(dist(q, { x: 0, y: 0 })).toBe(48);
   });

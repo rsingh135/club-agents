@@ -454,7 +454,8 @@ describe('hub + ACP adapter + test-agent over WebSocket', () => {
     const before = a.world;
     const sessionId = before.agents[agentId]?.sessionId;
     expect(before.agents[agentId]?.caps.loadSession).toBe(true);
-    expect(before.agents[agentId]?.messageIds).toHaveLength(1);
+    // The user's prompt + the agent's reply.
+    expect(before.agents[agentId]?.messageIds).toHaveLength(2);
     a.close();
     await first.close('restart');
     hubs = [];
@@ -466,7 +467,10 @@ describe('hub + ACP adapter + test-agent over WebSocket', () => {
     expect(after?.sessionId).toBe(sessionId);
     expect(after?.messageIds).toEqual(before.agents[agentId]?.messageIds);
     expect(after?.toolCallIds).toEqual([]);
-    expect(Object.values(b.world.messages).map((m) => m.text)).toEqual(['Back after reload.']);
+    expect(Object.values(b.world.messages).map((m) => m.text)).toEqual([
+      'hello',
+      'Back after reload.',
+    ]);
     expect(after?.turnIds).toEqual([turnId]);
     // The lifecycle crossed restart: detached (on boot) → spawned (resume) → ready.
     const lifecycle = second.hub
@@ -534,6 +538,7 @@ describe('hub + ACP adapter + test-agent over WebSocket', () => {
     expect(a.world).toEqual(running.hub.world);
     // Non-JSON stdout lines were tolerated and logged, the turn completed normally.
     expect(Object.values(a.world.messages).map((m) => m.text)).toEqual([
+      'go',
       'before garbageafter garbage',
     ]);
     const { lines } = await a.cmd<{ lines: string[] }>('logs', { type: 'agent.getLogs', agentId });

@@ -76,16 +76,22 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+  min-width: 0;
 }
 .spawn__recent-item {
   max-width: 100%;
+  min-width: 0;
   font-family: var(--mono);
   font-size: 11px;
   color: var(--text-muted);
 }
-.spawn__recent-item > * {
+.spawn__recent-text {
+  min-width: 0;
   overflow: hidden;
+  white-space: nowrap;
   text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
 }
 .spawn__foot {
   display: flex;

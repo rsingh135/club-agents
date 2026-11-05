@@ -83,6 +83,8 @@
   position: absolute;
   top: 12px;
   right: 12px;
+  /* Above the spawn dialog backdrop (z 20): a spawn failure toast must stay legible. */
+  z-index: 30;
   pointer-events: none;
 }
 .hud__overlay-top-right > * {

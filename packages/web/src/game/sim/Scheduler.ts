@@ -21,8 +21,17 @@ import type { Behaviour, EntityZone } from './SimState.js';
 export const EMOTE_MIN_MS = 1200;
 export const EMOTE_HOLD_MS = 3000;
 export const EMOTE_QUEUE_CAP = 3;
-export const PERMISSION_STANDOFF_PX = 48;
+/**
+ * A waiting penguin stands beside the player, far enough that the two
+ * nameplates (drawn under the feet) and bodies never overlap.
+ */
+export const PERMISSION_STANDOFF_PX = 88;
 export const PERMISSION_FAR_PX = 600;
+/**
+ * A penguin that chose the Gate (it was far when it asked) comes on to the
+ * player once this close, e.g. one still stepping off the boat when it asked.
+ */
+export const PERMISSION_NEAR_PX = 320;
 export const OVERFLOW_JITTER_PX = 56;
 /** Re-target a permission approach only when the player moved this far. */
 const PERMISSION_RETARGET_PX = 64;
@@ -271,6 +280,11 @@ export class Scheduler {
     // instead of tailing the human for the rest of the turn.
     if (rec.zone === 'player' && f.status === 'awaiting_permission') {
       const from = pos ?? player;
+      if (rec.permissionAtGate && dist(from, player) <= PERMISSION_NEAR_PX) {
+        this.releaseSlot(rec);
+        rec.permissionAtGate = false;
+        rec.permissionAnchor = null;
+      }
       if (dist(from, player) > PERMISSION_FAR_PX && !rec.permissionAtGate) {
         // Decided once: with every Gate slot taken the overflow point is
         // jittered, so re-deciding each tick would re-path every tick.
@@ -352,11 +366,14 @@ export class Scheduler {
 }
 
 /** Point `standoff` px away from `anchor`, on the side facing `from`. */
+/**
+ * Where to wait next to `anchor`: level with it, `standoff` px to the side the
+ * penguin approaches from (right when straight above/below). Standing above or
+ * below would put one penguin's nameplate over the other's body.
+ */
 export const standoffPoint = (anchor: Point, from: Point, standoff: number): Point => {
-  const d = dist(anchor, from);
-  if (d < 1e-6) return { x: anchor.x, y: anchor.y + standoff };
-  const t = standoff / d;
-  return { x: anchor.x + (from.x - anchor.x) * t, y: anchor.y + (from.y - anchor.y) * t };
+  const side = from.x < anchor.x ? -1 : 1;
+  return { x: anchor.x + side * standoff, y: anchor.y };
 };
 
 export type { Intent };

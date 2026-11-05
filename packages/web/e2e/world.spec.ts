@@ -78,7 +78,14 @@ test('prompt: tool zones, permission toast + card, approve, back to idle', async
   );
   expect([...zonesAfter]).toEqual(expect.arrayContaining(['workshop', 'boiler_room']));
   await expect(page.getByLabel('Transcript')).toContainText('tests pass');
+  await expect(page.getByLabel('Transcript')).toContainText('add a greeting module');
   await expect(rosterRow(page, agentId)).toContainText('3/4');
+  // The app shell never scrolls (e.g. a live region escaping the chat scroller).
+  const overflow = await page.evaluate(() => {
+    const root = document.scrollingElement ?? document.documentElement;
+    return { h: root.scrollHeight - window.innerHeight, w: root.scrollWidth - window.innerWidth };
+  });
+  expect(overflow).toEqual({ h: 0, w: 0 });
 });
 
 test('cancel: cancelling while a permission is pending ends the turn as cancelled', async ({

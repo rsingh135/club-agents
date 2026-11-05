@@ -73,6 +73,21 @@ export function createNet(store: AppStore, options: CreateNetOptions = {}): Net 
     ...(options.WebSocket ? { WebSocket: options.WebSocket } : {}),
   });
   const commands = new CommandClient(socket, { store });
+  // Pasting a freshly printed `#t=…` URL into an open tab only changes the
+  // fragment, which does not reload the page: adopt the new token and reload
+  // so the tab connects to the (possibly restarted) hub.
+  const onHashChange = (): void => {
+    const fresh = readToken({
+      location,
+      sessionStorage: storage,
+      replaceUrl: (url) => {
+        history.replaceState(null, '', url);
+      },
+    });
+    if (fresh !== null && fresh !== token) location.reload();
+  };
+  window.addEventListener('hashchange', onHashChange);
+
   if (token === null) {
     store.getState().hub.setConnection({
       status: 'unauthorized',
@@ -85,6 +100,7 @@ export function createNet(store: AppStore, options: CreateNetOptions = {}): Net 
     mode,
     commands,
     destroy() {
+      window.removeEventListener('hashchange', onHashChange);
       commands.dispose();
       socket.close();
     },
