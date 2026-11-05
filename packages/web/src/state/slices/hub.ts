@@ -5,7 +5,7 @@
 import { emptyWorld, reduce, SeqGapError, type HubEvent, type World } from '@club-agents/protocol';
 import type { StoreApi } from 'zustand/vanilla';
 
-import type { AppState } from '../store.js';
+import type { UiSlice } from './ui.js';
 
 export type ConnectionStatus =
   | 'idle'
@@ -50,9 +50,15 @@ export interface HubSliceOptions {
   readonly now?: () => number;
 }
 
+/** The part of the app state this slice reads and writes (it mirrors events into `ui.eventRing`). */
+export interface HubSliceHost {
+  hub: HubSlice;
+  ui: UiSlice;
+}
+
 export function createHubSlice(
-  set: StoreApi<AppState>['setState'],
-  get: StoreApi<AppState>['getState'],
+  set: StoreApi<HubSliceHost>['setState'],
+  get: StoreApi<HubSliceHost>['getState'],
   options: HubSliceOptions = {},
 ): HubSlice {
   const now = options.now ?? Date.now;

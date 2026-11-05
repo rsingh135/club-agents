@@ -1,4 +1,7 @@
 import { Application, type Container } from 'pixi.js';
+// The hub serves the app under a CSP without 'unsafe-eval'; this swaps Pixi's
+// `new Function` shader/uniform codegen for eval-free equivalents.
+import 'pixi.js/unsafe-eval';
 
 import { ProceduralSkinProvider } from '../assets/skins/ProceduralSkinProvider.js';
 import { SheetSkinProvider } from '../assets/skins/SheetSkinProvider.js';

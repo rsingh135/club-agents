@@ -1,14 +1,20 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { z } from 'zod';
 
 import { App } from './App.js';
 import { createNet } from './net/index.js';
+import { installDevHooks } from './state/devHooks.js';
 import {
   persistShowAllBubbles,
   readInitialSettings,
   watchReducedMotion,
 } from './state/settings.js';
-import { createAppStore, type AppStore } from './state/store.js';
+import { createAppStore } from './state/store.js';
+
+// The hub serves this app under a CSP without 'unsafe-eval'; zod's JIT fast
+// path probes `new Function` and the browser reports that as a violation.
+z.config({ jitless: true });
 
 const rootEl = document.getElementById('root');
 if (!rootEl) {
@@ -26,11 +32,7 @@ watchReducedMotion(store);
 persistShowAllBubbles(store);
 
 const net = createNet(store);
-
-interface WindowWithStore extends Window {
-  __store?: AppStore;
-}
-if (store.getState().ui.settings.debug) (window as WindowWithStore).__store = store;
+installDevHooks(store);
 
 createRoot(rootEl).render(
   <StrictMode>

@@ -12,15 +12,59 @@ so one adapter works for every agent that speaks it; no per-vendor code.
 
 ## Quickstart
 
+club-agents is not published to npm yet (`npx club-agents` is the planned one-liner). Today you
+run it from a checkout. Requirements: Node >= 26, pnpm >= 12.
+
 ```sh
-npx club-agents
+pnpm install
+pnpm build                          # protocol, hub, web, test-agent, cli
+node packages/cli/dist/main.js      # = `club-agents start`
 ```
 
-That starts a local hub on `127.0.0.1`, opens your browser and drops you on the island. Agents run on
-your machine with your existing logins (e.g. `claude login`); nothing leaves your computer except
-whatever the agents themselves talk to.
+`start` boots the hub on `127.0.0.1:4400`, prints `http://127.0.0.1:4400/#t=<token>` and opens it
+in your browser. The token in the URL fragment is minted per launch; keep the tab, or copy the URL
+from the terminal. Everything (agents, event log, logs) stays on your machine under
+`~/.club-agents`.
 
-Try it without any API keys: spawn the built-in `test-agent`, a scripted penguin.
+Spawn the built-in `test-agent` to see a scripted penguin without any API key. Real agents run with
+your existing logins (for example `claude login`); the first launch of a kind asks you to confirm
+the install because `npx` executes third-party code.
+
+### The `club-agents` command
+
+```
+club-agents [start] [--port n] [--data-dir path] [--web-dist path] [--no-open]
+                    [--no-auto-resume] [--permission-timeout-ms n] [--registry-url url]
+                    [--log-level trace|debug|info|warn|error|fatal|silent]
+club-agents doctor        # Node version, agent CLIs on PATH, registry reachability, data dir, web build
+club-agents db compact    # checkpoint + VACUUM ~/.club-agents/hub.db (stop the hub first)
+club-agents --version | --help
+```
+
+Flags beat `CLUB_AGENTS_*` environment variables (`CLUB_AGENTS_PORT`, `CLUB_AGENTS_DATA_DIR`,
+`CLUB_AGENTS_WEB_DIST`, `CLUB_AGENTS_LOG_LEVEL`, ...), which beat defaults. From the repo you can
+also run `pnpm --filter @club-agents/cli start --no-open`.
+
+```
+$ club-agents doctor
+club-agents doctor
+
+  ok    Node.js       v26.0.0 (>= 26 required)
+  ok    claude        /Users/me/.local/bin/claude — 2.1.318 (Claude Code)
+  ok    codex         /opt/homebrew/bin/codex — codex-cli 0.162.1
+  --    gemini        not on PATH
+  ...
+  ok    ACP registry  https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json — 44 agents
+  --    Data dir      /Users/me/.club-agents does not exist yet (created 0700 on start)
+  ok    Web app       .../packages/web/dist
+```
+
+## Status
+
+Pre-release, under active development. Protocol, hub core (event log, WebSocket API, agent
+manager, catalog), web world and the CLI are in place; the ACP adapter that launches real agents is
+being wired in (`agent.spawn` answers `not_supported` until the CLI passes it to the hub). See
+[docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## How it works
 
@@ -31,42 +75,37 @@ Try it without any API keys: spawn the built-in `test-agent`, a scripted penguin
  hub (Node 26 daemon on 127.0.0.1) ── SQLite event log (node:sqlite)
         │  ACP over stdio (JSON-RPC 2.0)
         ▼
- agent subprocesses: claude-agent-acp, codex-acp, gemini --acp, ...
+ agent subprocesses: claude-agent-acp, codex-acp, gemini --acp, test-agent, ...
 ```
 
 - The hub is the source of truth: an append-only `HubEvent` log; the browser applies the same pure
   reducer as the hub, so it can resume from any sequence number.
 - Penguin positions are not state; the world derives them from agent status and tool activity.
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), the [ADRs](docs/adr) and the
-[roadmap](docs/ROADMAP.md).
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), the
+[ADRs](docs/adr) and the [roadmap](docs/ROADMAP.md).
 
 ## Development
-
-Requirements: Node >= 26, pnpm >= 12.
 
 ```sh
 pnpm install
 pnpm exec playwright install chromium   # once, for e2e
-pnpm build                              # all packages, topological order
-pnpm dev                                # hub (tsx watch) + Vite dev server with /ws and /api proxied
+pnpm dev                                # hub (tsx watch, :4400) + Vite (:5173, proxies /ws and /api)
+pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm e2e
 ```
 
-Checks, all of which must pass before a PR merges (CI runs the same):
-
-```sh
-pnpm typecheck && pnpm lint && pnpm format:check && pnpm depcruise && pnpm test && pnpm e2e
-```
+[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) has the full loop, e2e and contract tests, and how to
+add an agent kind or a zone.
 
 Package layout (`pnpm` workspaces, scope `@club-agents/*`):
 
-| Package               | Purpose                                                                   |
-| --------------------- | ------------------------------------------------------------------------- |
-| `packages/protocol`   | zod schemas (domain, events, commands, frames) and the pure world reducer |
-| `packages/hub`        | Node daemon: ACP adapter, agent manager, SQLite event store, WS/HTTP API  |
-| `packages/web`        | Vite + React + PixiJS browser app                                         |
-| `packages/test-agent` | Scripted fake ACP agent for tests and the no-key demo mode                |
-| `packages/cli`        | `club-agents` bin: starts the hub and opens the browser                   |
+| Package               | Purpose                                                                           |
+| --------------------- | --------------------------------------------------------------------------------- |
+| `packages/protocol`   | zod schemas (domain, events, commands, frames) and the pure world reducer         |
+| `packages/hub`        | Node daemon: agent manager, catalog, ACP adapter, SQLite event store, WS/HTTP API |
+| `packages/web`        | Vite + React + PixiJS browser app                                                 |
+| `packages/test-agent` | Scripted fake ACP agent for tests and the no-key demo mode                        |
+| `packages/cli`        | `club-agents` bin: `start`, `doctor`, `db compact`                                |
 
 Dependency direction is enforced: `dependency-cruiser` for the hub's internal layering and
 cross-package rules, `eslint-plugin-boundaries` for the web app's layers.

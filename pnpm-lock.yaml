@@ -217,9 +217,15 @@ importers:
       '@club-agents/hub':
         specifier: workspace:*
         version: link:../hub
+      '@club-agents/web':
+        specifier: workspace:*
+        version: link:../web
       open:
         specifier: 11.0.4
         version: 11.0.4
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
     devDependencies:
       '@types/node':
         specifier: 26.6.6
@@ -302,10 +308,16 @@ importers:
       react-dom:
         specifier: 19.3.1
         version: 19.3.1(react@19.3.1)
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
       zustand:
         specifier: 5.0.16
         version: 5.0.16(@types/react@19.3.0)(react@19.3.1)
     devDependencies:
+      '@club-agents/hub':
+        specifier: workspace:*
+        version: link:../hub
       '@testing-library/dom':
         specifier: 10.4.2
         version: 10.4.2

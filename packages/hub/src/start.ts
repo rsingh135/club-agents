@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import type { AgentAdapter } from './agents/adapter.js';
 import { KindCatalog } from './agents/catalog/catalog.js';
 import type { HubConfig } from './config.js';
-import { Hub } from './core/hub.js';
+import { Hub, type CatalogPort } from './core/hub.js';
 import { createLogger, type Logger } from './log.js';
 import { ensurePrivateDir, HubDatabase } from './persistence/sqlite.js';
 import { createHttpServer, hubUrl, removeRunToken, writeRunToken } from './server/http.js';
@@ -27,6 +27,8 @@ export interface StartHubOptions {
   readonly logger?: Logger;
   /** Injected for tests (registry + binary downloads). */
   readonly fetch?: typeof fetch;
+  /** Replace the `KindCatalog` (tests pin the launchable kinds). */
+  readonly catalog?: CatalogPort;
   /** `':memory:'` for tests; defaults to `<dataDir>/hub.db`. */
   readonly dbPath?: string;
   readonly authTimeoutMs?: number;
@@ -52,12 +54,14 @@ export async function startHub(
   ensurePrivateDir(join(config.dataDir, LOGS_DIR));
 
   const db = HubDatabase.open(options.dbPath ?? join(config.dataDir, DB_FILE));
-  const catalog = new KindCatalog({
-    dataDir: config.dataDir,
-    registryUrl: config.registryUrl,
-    logger,
-    ...(options.fetch !== undefined && { fetch: options.fetch }),
-  });
+  const catalog =
+    options.catalog ??
+    new KindCatalog({
+      dataDir: config.dataDir,
+      registryUrl: config.registryUrl,
+      logger,
+      ...(options.fetch !== undefined && { fetch: options.fetch }),
+    });
 
   const sessions = new Set<ClientSession>();
   let closing: Promise<void> | null = null;

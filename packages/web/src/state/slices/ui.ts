@@ -10,8 +10,6 @@ import {
 } from '@club-agents/protocol';
 import type { StoreApi } from 'zustand/vanilla';
 
-import type { AppState } from '../store.js';
-
 export type Panel = 'chat' | 'inspector' | 'spawn';
 
 export interface Settings {
@@ -86,9 +84,14 @@ function asAgentId(value: string | null): AgentId | null {
   return parsed.success ? parsed.data : null;
 }
 
+/** The part of the app state this slice touches: only itself. */
+export interface UiSliceHost {
+  ui: UiSlice;
+}
+
 export function createUiSlice(
-  set: StoreApi<AppState>['setState'],
-  get: StoreApi<AppState>['getState'],
+  set: StoreApi<UiSliceHost>['setState'],
+  get: StoreApi<UiSliceHost>['getState'],
   options: UiSliceOptions = {},
 ): UiSlice {
   const now = options.now ?? Date.now;

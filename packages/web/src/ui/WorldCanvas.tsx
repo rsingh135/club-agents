@@ -7,6 +7,7 @@ import { useEffect, useRef, type JSX } from 'react';
 
 import type { AgentFacts, GameApi, GameBridge } from '../game/bridge.js';
 import { createGame } from '../game/Game.js';
+import { setDevHookGame } from '../state/devHooks.js';
 import { useAppStoreApi } from '../state/react.js';
 import { createAgentFactsSelector, createBubbleTextAccessor } from '../state/selectors.js';
 import type { AppStore } from '../state/store.js';
@@ -54,10 +55,6 @@ export function gameOptionsFromSearch(search: string): GameMountOptions {
   return options;
 }
 
-interface WindowWithGame extends Window {
-  __game?: GameApi;
-}
-
 function toWorldApi(api: GameApi): WorldApi {
   return {
     focusAgent: (agentId) => {
@@ -87,7 +84,7 @@ export function WorldCanvas(): JSX.Element {
         }
         api = created;
         setWorldApi(toWorldApi(created));
-        if (store.getState().ui.settings.debug) (window as WindowWithGame).__game = created;
+        setDevHookGame(created);
       })
       .catch((error: unknown) => {
         console.error('[world] failed to start', error);
@@ -103,7 +100,7 @@ export function WorldCanvas(): JSX.Element {
       api?.destroy();
       api = null;
       setWorldApi(null);
-      if ((window as WindowWithGame).__game) delete (window as WindowWithGame).__game;
+      setDevHookGame(null);
     };
   }, [store, setWorldApi]);
 

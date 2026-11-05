@@ -90,3 +90,18 @@ export interface AgentAdapter {
   /** Release everything (processes already stopped by the manager). */
   shutdown(): Promise<void>;
 }
+
+/**
+ * Rejection of `spawn` / `attach` with a stable code that the manager puts in
+ * `agent.error.code` (`auth_required`, `spawn_failed`, `resume_failed`, ...).
+ * Any other rejection is reported as `spawn_failed` / `resume_failed`.
+ */
+export class AdapterStartError extends Error {
+  readonly code: string;
+
+  constructor(code: string, message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'AdapterStartError';
+    this.code = code;
+  }
+}

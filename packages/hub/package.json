@@ -25,7 +25,7 @@
     "lint:fix": "eslint . --fix",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:contract": "vitest run --dir src/agents/acp --testNamePattern contract",
+    "test:contract": "vitest run test/contract.test.ts",
     "dev": "tsx watch src/main.ts"
   },
   "dependencies": {

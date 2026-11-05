@@ -5,6 +5,7 @@
  */
 import { z } from 'zod';
 
+import { createAcpAdapter } from './agents/acp/acp-adapter.js';
 import {
   CLI_USAGE,
   configFromArgv,
@@ -36,8 +37,11 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
   }
 
   const logger = createLogger({ level: config.logLevel, pretty: process.stdout.isTTY });
-  // Adapters are wired here; the ACP adapter (src/agents/acp) registers itself in this list.
-  const running = await startHub(config, { adapters: [], logger });
+  // Composition root: the ACP adapter covers every registry / builtin agent kind.
+  const running = await startHub(config, {
+    adapters: [createAcpAdapter(config, logger)],
+    logger,
+  });
   process.stdout.write(`\n  club-agents hub ready → ${running.url}\n\n`);
 
   return new Promise<number>((resolve) => {

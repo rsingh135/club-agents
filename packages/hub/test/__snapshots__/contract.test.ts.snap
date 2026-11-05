@@ -1,0 +1,42 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`contract: claude-code (claude-agent-acp) > initialize: capabilities parse and are snapshotted; session/new → agent.ready > claude-agent-acp advertised capabilities 1`] = `
+{
+  "agentCapabilities": {
+    "_meta": {
+      "authStatus": {},
+      "claudeCode": {
+        "promptQueueing": true,
+      },
+    },
+    "auth": {
+      "logout": {},
+    },
+    "loadSession": true,
+    "mcpCapabilities": {
+      "http": true,
+      "sse": true,
+    },
+    "promptCapabilities": {
+      "embeddedContext": true,
+      "image": true,
+    },
+    "providers": {},
+    "sessionCapabilities": {
+      "additionalDirectories": {},
+      "close": {},
+      "delete": {},
+      "fork": {},
+      "list": {},
+      "resume": {},
+      "systemPrompt": {
+        "mode": {
+          "override": {},
+        },
+      },
+    },
+  },
+  "authMethods": [],
+  "protocolVersion": 1,
+}
+`;

@@ -42,6 +42,8 @@ export type {
   StopOptions,
   TurnOutcome,
 } from './agents/adapter.js';
+export { AdapterStartError } from './agents/adapter.js';
 export { AgentManager, type AgentManagerOptions, type KindSource } from './agents/agent-manager.js';
+export { AcpAdapter, createAcpAdapter, type AcpAdapterOptions } from './agents/acp/acp-adapter.js';
 export { KindCatalog, type KindCatalogOptions } from './agents/catalog/catalog.js';
 export { hubUrl, tokenPath } from './server/http.js';

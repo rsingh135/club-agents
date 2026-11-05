@@ -36,14 +36,15 @@ import {
 
 import { errorMessage, HubError } from '../errors.js';
 import type { Logger } from '../log.js';
-import type {
-  AdapterLogLevel,
-  AdapterSink,
-  AgentAdapter,
-  AgentEventInput,
-  AgentHandle,
-  SpawnRequest,
-  TurnOutcome,
+import {
+  AdapterStartError,
+  type AdapterLogLevel,
+  type AdapterSink,
+  type AgentAdapter,
+  type AgentEventInput,
+  type AgentHandle,
+  type SpawnRequest,
+  type TurnOutcome,
 } from './adapter.js';
 
 /** What the manager needs from the kind catalog (implemented by `catalog/catalog.ts`). */
@@ -587,7 +588,12 @@ export class AgentManager {
       (error: unknown) => {
         if (!record.live) return;
         record.live = false;
-        const code = resumeSessionId === null ? 'spawn_failed' : 'resume_failed';
+        const code =
+          error instanceof AdapterStartError
+            ? error.code
+            : resumeSessionId === null
+              ? 'spawn_failed'
+              : 'resume_failed';
         this.logger.error({ err: error, agentId, kindId: kind.id }, code);
         this.commit([
           { type: 'agent.error', agentId, payload: { code, message: errorMessage(error) } },
