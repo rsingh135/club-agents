@@ -37,18 +37,20 @@ const ALERT_STACK_PX = 24;
 
 const STYLE_ID = 'ca-overlay-style';
 const CSS = `
-.ca-overlay{position:absolute;inset:0;overflow:hidden;pointer-events:none;font:12px/1.3 ui-sans-serif,system-ui,sans-serif;color:#15202b}
+.ca-overlay{position:absolute;inset:0;overflow:hidden;pointer-events:none;font:500 13px/1.3 'Fredoka Variable','Arial Rounded MT Bold',ui-rounded,system-ui,sans-serif;color:#0d3566}
 .ca-agent{position:absolute;left:0;top:0;width:0;height:0;will-change:transform}
 .ca-plate{position:absolute;left:0;top:6px;transform:translateX(-50%);white-space:nowrap;display:flex;flex-direction:column;align-items:center;gap:2px}
-.ca-name{background:rgba(255,255,255,.88);border-radius:6px;padding:1px 6px;font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.15);display:inline-flex;align-items:center;gap:4px}
-.ca-name--selected{outline:2px solid #ffd54a}
+.ca-name{font-weight:700;color:#0d3566;-webkit-text-stroke:3px #fff;paint-order:stroke fill;display:inline-flex;align-items:center;gap:4px;padding:0 6px;border-radius:999px}
+.ca-name--selected{background:#ffd13d;color:#0d3566;-webkit-text-stroke:0;box-shadow:0 2px 0 #a86d00}
+.ca-name:not(.ca-name--selected)>.ca-badge{display:none}
 .ca-badge{font-size:9px;font-weight:700;letter-spacing:.3px;text-transform:uppercase;color:#fff;border-radius:4px;padding:0 4px}
 .ca-usage{width:64px;height:3px;border-radius:2px;background:rgba(0,0,0,.2);overflow:hidden}
 .ca-usage>i{display:block;height:100%;background:var(--ca-usage,#3cb371)}
-.ca-bubble{position:absolute;left:0;transform:translate(-50%,-100%);width:max-content;max-width:220px;background:#fff;border-radius:10px;padding:5px 8px;box-shadow:0 2px 6px rgba(0,0,0,.18);word-wrap:break-word;overflow-wrap:anywhere}
+.ca-bubble{position:absolute;left:0;transform:translate(-50%,-100%);width:max-content;max-width:220px;background:#fff;border:2px solid #1b4f8a;border-radius:14px;padding:5px 10px;box-shadow:0 3px 0 rgba(4,30,64,.25);word-wrap:break-word;overflow-wrap:anywhere}
+.ca-bubble::before{content:"";position:absolute;left:50%;bottom:-9px;margin-left:-8px;border:8px solid transparent;border-top-color:#1b4f8a;border-bottom:0}
 .ca-bubble::after{content:"";position:absolute;left:50%;bottom:-6px;margin-left:-6px;border:6px solid transparent;border-top-color:#fff;border-bottom:0}
-.ca-bubble--thought{font-style:italic;color:#4b5563;border:1px dashed #9aa3ad;background:#f7f9fb}
-.ca-bubble--thought::after{display:none}
+.ca-bubble--thought{color:#4a6a90;border-color:#9ccbee;border-radius:22px;background:#fff}
+.ca-bubble--thought::before,.ca-bubble--thought::after{display:none}
 .ca-emote{position:absolute;left:0;transform:translate(-50%,-100%);font-size:16px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.3))}
 .ca-alert{position:absolute;left:0;transform:translate(-50%,-100%);width:18px;height:18px;border-radius:50%;background:#e0362f;color:#fff;font-weight:800;text-align:center;line-height:18px;box-shadow:0 0 0 3px rgba(224,54,47,.35);animation:ca-pulse 1s ease-in-out infinite}
 .ca-plan{position:absolute;left:0;transform:translateY(-100%);width:max-content;white-space:nowrap;font-size:10px;font-weight:700;background:#f8e7b8;border:1px solid #b08a3a;border-radius:3px;padding:1px 3px;color:#5b4310}
