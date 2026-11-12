@@ -17,6 +17,7 @@ import { useAppStore, useAppStoreApi } from '../../state/react.js';
 import { selectAgentFacts, selectSelectedAgentId } from '../../state/selectors.js';
 import { useCommands, usePending } from '../hooks/useCommands.js';
 import { kindName, LIVE, REVIVABLE, STATUS_LABEL } from '../shared/format.js';
+import { PenguinAvatar } from '../shared/PenguinAvatar.js';
 import { KindBadge, StatusDot, ToolChip, UsageBar } from '../shared/widgets.js';
 import { useWorldApi } from '../WorldApiContext.js';
 import './Roster.css';
@@ -273,11 +274,7 @@ function RosterRow({
           }
         }}
       >
-        <span
-          className="roster-row__swatch"
-          style={{ background: `#${facts.color.toString(16).padStart(6, '0')}` }}
-          aria-hidden="true"
-        />
+        <PenguinAvatar className="roster-row__avatar" color={facts.color} size={30} />
         <span className="roster-row__lines">
           <span className="roster-row__line1">
             <StatusDot status={facts.status} />
@@ -325,11 +322,23 @@ export function Roster(): JSX.Element {
             store.getState().ui.setOpenPanel('spawn');
           }}
         >
-          + Spawn
+          + Add
         </button>
       </header>
       {facts.length === 0 ? (
-        <div className="empty">No penguins yet. Spawn one to get started.</div>
+        <div className="empty roster-empty">
+          <PenguinAvatar color={0x2a62c7} size={48} />
+          <p>No penguins yet.</p>
+          <button
+            type="button"
+            className="btn btn--primary"
+            onClick={() => {
+              store.getState().ui.setOpenPanel('spawn');
+            }}
+          >
+            Add your first penguin
+          </button>
+        </div>
       ) : (
         <ul className="roster-list">
           {facts.map((item) => (

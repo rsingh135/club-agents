@@ -50,6 +50,11 @@ export const HubConfigSchema = z.object({
   /** Built SPA to serve; `null` serves a placeholder page. */
   webDist: z.string().min(1).nullable().default(defaultWebDist),
   logLevel: z.enum(LOG_LEVELS).default('info'),
+  /** Folder the spawn dialog suggests for new agents: where the hub was started. */
+  workspaceDir: z
+    .string()
+    .min(1)
+    .default(() => process.cwd()),
 });
 
 export type HubConfig = z.infer<typeof HubConfigSchema>;

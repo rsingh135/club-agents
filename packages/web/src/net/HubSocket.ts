@@ -299,6 +299,7 @@ export class HubSocket {
           hubId: frame.hubId,
           headSeq: frame.headSeq,
           lastError: null,
+          defaultCwd: frame.defaultCwd ?? null,
         });
         return;
       }

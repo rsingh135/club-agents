@@ -26,9 +26,11 @@ in your browser. The token in the URL fragment is minted per launch; keep the ta
 from the terminal. Everything (agents, event log, logs) stays on your machine under
 `~/.club-agents`.
 
-Spawn the built-in `test-agent` to see a scripted penguin without any API key. Real agents run with
-your existing logins (for example `claude login`); the first launch of a kind asks you to confirm
-the install because `npx` executes third-party code.
+Click **+ Add penguin**: pick a colour and an agent, check the project folder (it defaults to your
+last one, else the folder you started `club-agents` in, so start it from your project) and
+optionally give it a first task. Pick the built-in **Test agent** to see a scripted penguin without
+any API key. Real agents run with your existing logins (for example `claude login`); the first
+launch of an agent asks you to confirm the download because `npx` executes third-party code.
 
 ### The `club-agents` command
 

@@ -137,7 +137,7 @@ reducer only caps what spans events (message text and block count).
 
 ```ts
 ClientFrame = hello{token, afterSeq|null, clientId} | cmd{commandId, cmd: HubCommand} | ping
-ServerFrame = welcome{hubId, protocolVersion, headSeq} | snapshot{seq, world} | events{events[]}
+ServerFrame = welcome{hubId, protocolVersion, headSeq, defaultCwd?} | snapshot{seq, world} | events{events[]}
             | ack{commandId, result?} | err{commandId?, code: HubErrorCode, message} | pong
 ```
 

@@ -5,7 +5,7 @@
 import { z } from 'zod';
 
 import { AgentIdSchema, KindIdSchema, PermissionIdSchema, TurnIdSchema } from '../ids.js';
-import { ContentBlockSchema } from './world.js';
+import { ColorSchema, ContentBlockSchema } from './world.js';
 
 export const HubCommandSchema = z.discriminatedUnion('type', [
   z.object({
@@ -15,6 +15,8 @@ export const HubCommandSchema = z.discriminatedUnion('type', [
     displayName: z.string().min(1).optional(),
     /** Required `true` the first time a kind is launched (npx runs arbitrary code). */
     confirmInstall: z.boolean().optional(),
+    /** Body colour (0xRRGGBB); the hub picks one when absent. */
+    color: ColorSchema.optional(),
   }),
   z.object({
     type: z.literal('agent.prompt'),

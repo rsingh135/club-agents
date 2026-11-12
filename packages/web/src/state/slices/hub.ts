@@ -25,6 +25,8 @@ export interface ConnectionState {
   hubId: string | null;
   headSeq: number | null;
   lastError: string | null;
+  /** The hub's suggested working directory for new agents (its launch folder). */
+  defaultCwd: string | null;
   /** When `status` last changed (ms epoch). */
   since: number;
 }
@@ -72,6 +74,7 @@ export function createHubSlice(
       hubId: null,
       headSeq: null,
       lastError: null,
+      defaultCwd: null,
       since: now(),
     },
 

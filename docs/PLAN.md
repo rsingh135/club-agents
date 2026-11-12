@@ -73,12 +73,12 @@ ACP `session/update` → domain events: `agent_message_chunk`/`agent_thought_chu
 
 ```ts
 ClientFrame = hello{token, afterSeq|null, clientId} | cmd{commandId, cmd} | ping
-ServerFrame = welcome{hubId, protocolVersion, headSeq} | snapshot{seq, world} | events{events[]} | ack{commandId, result?} | err{commandId?, code, message} | pong
+ServerFrame = welcome{hubId, protocolVersion, headSeq, defaultCwd?} | snapshot{seq, world} | events{events[]} | ack{commandId, result?} | err{commandId?, code, message} | pong
 HubEvent = {seq, ts, agentId?, causationId?, type, payload}
 ```
 - Handshake: `hello` → if `afterSeq` within retained window, send `events` delta (≤500/frame) else `snapshot`. Client asserts `seq === world.seq+1`; gap → reconnect with `afterSeq:null`.
 - Events: `kinds.replaced`; `agent.{spawned,ready,error,stopRequested,exited,detached,removed,renamed,modeChanged,commandsReplaced,configOptionsReplaced,infoUpdated,planReplaced,usageUpdated,notice,compaction}`; `turn.{queued,started,cancelRequested,ended}`; `message.{appended,blockAdded,completed}`; `toolCall.{upserted,updated,cancelledByClient}`; `permission.{requested,resolved}`; `hub.{started,stopping}`.
-- Commands: `agent.spawn{kindId,cwd,displayName?,confirmInstall?}`→{agentId}; `agent.prompt{agentId,blocks}`→{turnId}; `agent.cancel`; `agent.stop`; `agent.revive`; `agent.remove`; `agent.rename`; `agent.setMode`; `permission.resolve{permissionId, optionId|'cancel'}`; `agent.getLogs`; `kinds.refresh`; `hub.shutdown`.
+- Commands: `agent.spawn{kindId,cwd,displayName?,confirmInstall?,color?}`→{agentId}; `agent.prompt{agentId,blocks}`→{turnId}; `agent.cancel`; `agent.stop`; `agent.revive`; `agent.remove`; `agent.rename`; `agent.setMode`; `permission.resolve{permissionId, optionId|'cancel'}`; `agent.getLogs`; `kinds.refresh`; `hub.shutdown`.
 - Idempotency: `commandId` (client UUID) stored in SQLite `commands` table + LRU; duplicates replay stored ack. Single serial command loop = race-free seq assignment.
 - Flood control (`core/coalescer.ts`, before persistence): per (agent, messageId, role) text buffer flushed on 50ms / 4KB / any non-chunk event for same agent; `toolCall.updated` patches merged per tick; `usage_update` last-wins. Size caps in `protocol/limits.ts`: rawInput/rawOutput 32KB, diff text 256KB, tool text 64KB, message 1MB. World bounds per agent (pure, in reducer): 500 messages, 1000 tool calls, 200 turns. WS backpressure: `bufferedAmount > 8MB` → close 1013, client reconnects with `afterSeq`.
 

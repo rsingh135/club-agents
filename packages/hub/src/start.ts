@@ -99,6 +99,7 @@ export async function startHub(
       const session = new ClientSession(transport, hub, {
         token,
         logger,
+        defaultCwd: config.workspaceDir,
         ...(options.authTimeoutMs !== undefined && { authTimeoutMs: options.authTimeoutMs }),
       });
       sessions.add(session);

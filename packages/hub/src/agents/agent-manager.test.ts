@@ -1,6 +1,7 @@
 import {
   asKindId,
   emptyWorld,
+  PENGUIN_COLORS,
   reduce,
   sequenceEvent,
   type AgentId,
@@ -96,6 +97,15 @@ describe('AgentManager', () => {
 
   afterEach(async () => {
     await h.manager.stopAll(10);
+  });
+
+  it('spawn uses the requested colour, else one from the penguin palette', async () => {
+    const chosen = await h.manager.spawn({ kindId: TEST_KIND.id, cwd: CWD, color: 0x7a3fb5 });
+    expect(h.world().agents[chosen]?.appearance.color).toBe(0x7a3fb5);
+    const picked = await h.manager.spawn({ kindId: TEST_KIND.id, cwd: CWD });
+    const palette: number[] = PENGUIN_COLORS.map((item) => item.color);
+    expect(palette).toContain(h.world().agents[picked]?.appearance.color);
+    await tick();
   });
 
   it('spawn → ready: emits agent.spawned (with causationId), adapter emits agent.ready', async () => {

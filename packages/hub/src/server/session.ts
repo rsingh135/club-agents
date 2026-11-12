@@ -27,6 +27,8 @@ export interface SessionOptions {
   readonly logger: Logger;
   readonly authTimeoutMs?: number;
   readonly eventsPerFrame?: number;
+  /** Sent in `welcome` as the spawn dialog's suggested working directory. */
+  readonly defaultCwd?: string;
 }
 
 export function tokenMatches(expected: string, actual: string): boolean {
@@ -41,6 +43,7 @@ export class ClientSession {
   private readonly token: string;
   private readonly logger: Logger;
   private readonly eventsPerFrame: number;
+  private readonly defaultCwd: string | undefined;
   private authTimer: ReturnType<typeof setTimeout> | null;
   private unsubscribe: (() => void) | null = null;
   private authenticated = false;
@@ -55,6 +58,7 @@ export class ClientSession {
     this.token = options.token;
     this.logger = options.logger;
     this.eventsPerFrame = options.eventsPerFrame ?? EVENTS_PER_FRAME;
+    this.defaultCwd = options.defaultCwd;
     this.authTimer = setTimeout(() => {
       this.authTimer = null;
       if (!this.authenticated)
@@ -152,6 +156,7 @@ export class ClientSession {
       hubId: this.hub.hubId,
       protocolVersion: PROTOCOL_VERSION,
       headSeq: this.hub.headSeq,
+      ...(this.defaultCwd !== undefined && { defaultCwd: this.defaultCwd }),
     });
     this.catchUp(frame.afterSeq);
     this.logger.debug(

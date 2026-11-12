@@ -111,6 +111,54 @@
 .hud__overlay-bottom > * {
   pointer-events: auto;
 }
+/* Empty-island prompt: a card floating at the bottom of the world. */
+.hud__welcome {
+  position: absolute;
+  bottom: 22px;
+  left: 50%;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 10px 14px 10px 10px;
+  transform: translateX(-50%);
+  border: 3px solid var(--frame-dark);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(#ffffff, var(--panel));
+  box-shadow: 0 5px 0 rgba(4, 30, 64, 0.45);
+  animation: hud-welcome-bob 2.4s ease-in-out infinite;
+}
+.hud__welcome-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--ink);
+}
+.hud__welcome-text strong {
+  font-size: 17px;
+}
+.hud__welcome-text span {
+  color: var(--text-muted);
+}
+@keyframes hud-welcome-bob {
+  50% {
+    transform: translate(-50%, 3px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hud__welcome {
+    animation: none;
+  }
+}
+@media (max-width: 560px) {
+  .hud__welcome {
+    flex-wrap: wrap;
+    justify-content: center;
+    text-align: center;
+  }
+}
 .hud__overlay-top-right {
   position: absolute;
   top: 12px;

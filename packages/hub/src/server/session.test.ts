@@ -118,6 +118,16 @@ describe('ClientSession (unit)', () => {
     expect(t3.frames[0]).toMatchObject({ type: 'err', code: 'bad_frame' });
   });
 
+  it('welcome carries the default cwd when configured', () => {
+    const t = fakeTransport();
+    new ClientSession(t, fakeHub(0), {
+      token: 'tok',
+      logger: silentLogger(),
+      defaultCwd: '/srv/project',
+    }).onMessage(hello('tok', null));
+    expect(t.frames[0]).toMatchObject({ type: 'welcome', defaultCwd: '/srv/project' });
+  });
+
   it('afterSeq null → welcome + snapshot, then live events, ping/pong, cmd ack/err', async () => {
     const hub = fakeHub(3);
     const t = fakeTransport();

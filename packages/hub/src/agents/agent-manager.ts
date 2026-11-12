@@ -19,6 +19,7 @@ import { isAbsolute } from 'node:path';
 
 import {
   newId,
+  PENGUIN_COLORS,
   TERMINAL_STATUSES,
   type Agent,
   type AgentId,
@@ -89,6 +90,7 @@ export interface PreparedSpawn {
   readonly kind: AgentKind;
   readonly cwd: string;
   readonly displayName: string | undefined;
+  readonly color: number | undefined;
 }
 
 /** Result of the slow (unserialised) half of `agent.revive`. */
@@ -159,11 +161,6 @@ const PENGUIN_NAMES = [
   'Snowball',
 ];
 
-const PALETTE = [
-  0x3b82f6, 0xef4444, 0x10b981, 0xf59e0b, 0x8b5cf6, 0xec4899, 0x14b8a6, 0xf97316, 0x6366f1,
-  0x84cc16, 0x06b6d4, 0xd946ef,
-];
-
 export function hash32(input: string): number {
   let h = 0x811c9dc5;
   for (let i = 0; i < input.length; i += 1) {
@@ -173,9 +170,9 @@ export function hash32(input: string): number {
   return h >>> 0;
 }
 
-export function appearanceFor(agentId: AgentId): { color: number; seed: number } {
+export function appearanceFor(agentId: AgentId, color?: number): { color: number; seed: number } {
   const seed = hash32(agentId);
-  return { color: PALETTE[seed % PALETTE.length] ?? 0x3b82f6, seed };
+  return { color: color ?? PENGUIN_COLORS[seed % PENGUIN_COLORS.length]?.color ?? 0x2a62c7, seed };
 }
 
 /** A themed display name not yet used by another agent. */
@@ -291,7 +288,7 @@ export class AgentManager {
     this.spawnAdapter();
     const cwd = validateCwd(cmd.cwd);
     const kind = await this.catalog.prepareLaunch(cmd.kindId, cmd.confirmInstall);
-    return { kind, cwd, displayName: cmd.displayName };
+    return { kind, cwd, displayName: cmd.displayName, color: cmd.color };
   }
 
   /** Synchronous half of `agent.spawn`: commit `agent.spawned` and start the process. */
@@ -311,7 +308,7 @@ export class AgentManager {
             kindId: kind.id,
             adapter: adapter.id,
             displayName,
-            appearance: appearanceFor(agentId),
+            appearance: appearanceFor(agentId, prepared.color),
             cwd,
           },
         },

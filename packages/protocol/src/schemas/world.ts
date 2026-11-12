@@ -127,9 +127,28 @@ export const TERMINAL_STATUSES: ReadonlySet<AgentStatus> = new Set([
 export const AdapterIdSchema = z.enum(['acp', 'claude-hooks']);
 export type AdapterId = z.infer<typeof AdapterIdSchema>;
 
+/** A 0xRRGGBB colour. */
+export const ColorSchema = z.int().min(0).max(0xffffff);
+
+/** Penguin body colours offered when adding an agent; the hub's default picks from these too. */
+export const PENGUIN_COLORS = [
+  { name: 'Blue', color: 0x2a62c7 },
+  { name: 'Red', color: 0xd8292f },
+  { name: 'Green', color: 0x2e9b3a },
+  { name: 'Yellow', color: 0xf2c80f },
+  { name: 'Orange', color: 0xf28a1e },
+  { name: 'Pink', color: 0xf27fb2 },
+  { name: 'Purple', color: 0x7a3fb5 },
+  { name: 'Aqua', color: 0x1fb5b0 },
+  { name: 'Light blue', color: 0x48a8f0 },
+  { name: 'Lime', color: 0x8bcf3a },
+  { name: 'Brown', color: 0x8a5a2b },
+  { name: 'Black', color: 0x3a3a46 },
+] as const;
+
 export const AppearanceSchema = z.object({
   /** Body tint, 0xRRGGBB. */
-  color: z.int().min(0).max(0xffffff),
+  color: ColorSchema,
   /** Deterministic per-agent seed (spawn jitter, wander RNG). */
   seed: z.int().min(0),
 });

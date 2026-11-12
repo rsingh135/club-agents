@@ -89,7 +89,7 @@ describe('Roster', () => {
     const store = createAppStore();
     renderWithStore(<Roster />, { store });
     expect(screen.getByText(/no penguins yet/i)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '+ Spawn' }));
+    await user.click(screen.getByRole('button', { name: 'Add your first penguin' }));
     expect(store.getState().ui.openPanel).toBe('spawn');
   });
 

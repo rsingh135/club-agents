@@ -1,3 +1,4 @@
+import { PENGUIN_COLORS } from '@club-agents/protocol';
 import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -12,7 +13,14 @@ import {
 } from '../../state/testing/worldBuilder.js';
 import { suggestName } from './names.js';
 import { isAbsolutePath, loadRecentCwds, rememberCwd } from './recentCwds.js';
-import { launchSummary, SpawnDialog, validateSpawn } from './SpawnDialog.js';
+import {
+  folderName,
+  launchSummary,
+  matchesKind,
+  SpawnDialog,
+  sortKinds,
+  validateSpawn,
+} from './SpawnDialog.js';
 
 function memStorage() {
   const map = new Map<string, string>();
@@ -27,8 +35,8 @@ describe('validateSpawn', () => {
     expect(
       validateSpawn({ kind: undefined, cwd: '', confirmInstall: false, displayName: '' }),
     ).toEqual({
-      kind: 'Pick an agent kind.',
-      cwd: 'Working directory is required.',
+      kind: 'Pick an agent.',
+      cwd: 'Project folder is required.',
     });
     expect(
       validateSpawn({
@@ -37,7 +45,7 @@ describe('validateSpawn', () => {
         confirmInstall: false,
         displayName: '',
       }).cwd,
-    ).toMatch(/absolute/);
+    ).toMatch(/full path/);
     expect(
       validateSpawn({ kind: TEST_KIND, cwd: '/ok', confirmInstall: false, displayName: '' }),
     ).toEqual({});
@@ -50,6 +58,36 @@ describe('validateSpawn', () => {
     expect(
       validateSpawn({ kind: UNINSTALLED_KIND, cwd: '/ok', confirmInstall: true, displayName: '' }),
     ).toEqual({});
+  });
+});
+
+describe('kind ordering and search', () => {
+  const kind = (id: string, name: string, installed: boolean) => ({
+    ...UNINSTALLED_KIND,
+    id: id as never,
+    name,
+    installed,
+  });
+  it('puts real agents first: installed, then featured, then A–Z; demo kinds last', () => {
+    const sorted = sortKinds([
+      TEST_KIND,
+      kind('zeta', 'Zeta', false),
+      kind('amp-acp', 'Amp', false),
+      kind('codex-acp', 'Codex', false),
+      kind('claude-acp', 'Claude Agent', false),
+      kind('mine', 'Mine', true),
+    ]).map((item) => item.id);
+    expect(sorted).toEqual(['mine', 'claude-acp', 'codex-acp', 'amp-acp', 'zeta', 'test-agent']);
+  });
+  it('matches name, id or description, case-insensitively', () => {
+    expect(matchesKind(TEST_KIND, 'TEST')).toBe(true);
+    expect(matchesKind(UNINSTALLED_KIND, 'codex-acp')).toBe(true);
+    expect(matchesKind(UNINSTALLED_KIND, 'nope')).toBe(false);
+    expect(matchesKind(UNINSTALLED_KIND, '  ')).toBe(true);
+  });
+  it('folderName keeps the last path segment', () => {
+    expect(folderName('/Users/me/proj/')).toBe('proj');
+    expect(folderName('C:\\work\\app')).toBe('app');
   });
 });
 
@@ -84,13 +122,31 @@ describe('SpawnDialog', () => {
       store,
       commands,
     });
-    await user.clear(screen.getByRole('combobox', { name: 'Working directory' }));
-    await user.click(screen.getByRole('button', { name: 'Spawn' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('Working directory is required.');
+    await user.clear(screen.getByRole('combobox', { name: 'Project folder' }));
+    await user.click(screen.getByRole('button', { name: 'Add penguin' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Project folder is required.');
     expect(commands.calls).toHaveLength(0);
   });
 
-  it('requires install confirmation for an uninstalled kind, then spawns with confirmInstall', async () => {
+  it('prefills the folder from the hub when there is no recent one', () => {
+    const store = createAppStore({ world: worldWithAgent().world });
+    store.getState().hub.setConnection({ defaultCwd: '/srv/hub-start' });
+    renderWithStore(<SpawnDialog onClose={() => undefined} storage={memStorage()} />, { store });
+    expect(screen.getByRole('combobox', { name: 'Project folder' })).toHaveValue('/srv/hub-start');
+  });
+
+  it('prefers the most recent folder over the hub default', () => {
+    const store = createAppStore({ world: worldWithAgent().world });
+    store.getState().hub.setConnection({ defaultCwd: '/srv/hub-start' });
+    const storage = memStorage();
+    rememberCwd(storage, '/Users/me/recent');
+    renderWithStore(<SpawnDialog onClose={() => undefined} storage={storage} />, { store });
+    expect(screen.getByRole('combobox', { name: 'Project folder' })).toHaveValue(
+      '/Users/me/recent',
+    );
+  });
+
+  it('requires download confirmation for an uninstalled kind, then spawns with colour and first task', async () => {
     const user = userEvent.setup();
     const { world } = worldWithAgent();
     const store = createAppStore({ world });
@@ -99,29 +155,28 @@ describe('SpawnDialog', () => {
     const storage = memStorage();
     renderWithStore(<SpawnDialog onClose={onClose} storage={storage} />, { store, commands });
 
-    await user.selectOptions(
-      screen.getByRole('combobox', { name: 'Agent kind' }),
-      UNINSTALLED_KIND.id,
-    );
-    expect(screen.getByText('not installed')).toBeInTheDocument();
-    await user.type(screen.getByRole('combobox', { name: 'Working directory' }), '/Users/me/proj');
-    await user.click(screen.getByRole('button', { name: 'Spawn' }));
-    expect(screen.getByRole('alert')).toHaveTextContent(/confirm the install/i);
+    await user.click(screen.getByRole('radio', { name: /Codex/ }));
+    expect(screen.getByRole('radio', { name: /Codex/ })).toBeChecked();
+    await user.click(screen.getByRole('radio', { name: 'Purple' }));
+    await user.type(screen.getByRole('combobox', { name: 'Project folder' }), '/Users/me/proj');
+    await user.click(screen.getByRole('button', { name: 'Add penguin' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(/confirm the download/i);
     expect(commands.calls).toHaveLength(0);
 
     await user.click(screen.getByRole('checkbox'));
-    await user.type(screen.getByRole('textbox', { name: /First prompt/ }), 'start here');
-    const suggested = screen.getByRole('textbox', { name: /^Name/ }).getAttribute('placeholder');
+    await user.type(screen.getByRole('textbox', { name: /First task/ }), 'start here');
+    const suggested = screen.getByRole('textbox', { name: 'Name' }).getAttribute('placeholder');
     expect(suggested).not.toBe('Waddles'); // the only taken name is skipped
-    await user.click(screen.getByRole('button', { name: 'Spawn' }));
+    await user.click(screen.getByRole('button', { name: 'Add penguin' }));
     expect(commands.calls[0]).toEqual({
       type: 'agent.spawn',
       kindId: UNINSTALLED_KIND.id,
       cwd: '/Users/me/proj',
       displayName: suggested,
+      color: PENGUIN_COLORS.find((item) => item.name === 'Purple')?.color,
       confirmInstall: true,
     });
-    expect(screen.getByRole('button', { name: 'Spawning…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Adding…' })).toBeDisabled();
 
     await act(async () => {
       commands.resolveNext({ agentId: agentId(9) });
@@ -132,6 +187,20 @@ describe('SpawnDialog', () => {
     expect(onClose).toHaveBeenCalled();
     expect(loadRecentCwds(storage)).toEqual(['/Users/me/proj']);
     expect(store.getState().ui.selectedAgentId).toBe(agentId(9));
+  });
+
+  it('lists the demo kind last and picks the first real agent', () => {
+    const store = createAppStore({ world: worldWithAgent().world });
+    const commands = fakeCommands({ store });
+    renderWithStore(<SpawnDialog onClose={() => undefined} storage={memStorage()} />, {
+      store,
+      commands,
+    });
+    // Only two kinds in this world, so no search box: the demo kind is listed last.
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    const radios = screen.getAllByRole('radio', { name: /Codex|Test agent/ });
+    expect(radios.map((radio) => radio.getAttribute('value'))).toEqual(['codex-acp', 'test-agent']);
+    expect(radios[0]).toBeChecked();
   });
 
   it('closes on Escape', async () => {

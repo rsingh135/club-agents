@@ -14,6 +14,7 @@ import { Inspector } from './ui/Inspector/Inspector.js';
 import { NetProvider } from './ui/NetContext.js';
 import { PermissionBadge, PermissionStack } from './ui/PermissionCard/PermissionStack.js';
 import { Roster } from './ui/Roster/Roster.js';
+import { PenguinAvatar } from './ui/shared/PenguinAvatar.js';
 import { SpawnDialog } from './ui/SpawnDialog/SpawnDialog.js';
 import { Toasts } from './ui/Toasts/Toasts.js';
 import { WorldApiProvider } from './ui/WorldApiContext.js';
@@ -65,6 +66,14 @@ function Hud(): JSX.Element {
   const store = useAppStoreApi();
   const panel = useAppStore((state) => state.ui.openPanel);
   const debug = useAppStore((state) => state.ui.settings.debug);
+  const emptyWorld = useAppStore(
+    (state) =>
+      Object.keys(state.hub.world.agents).length === 0 &&
+      (state.hub.connection.status === 'open' || state.hub.connection.status === 'fixture'),
+  );
+  const openSpawn = (): void => {
+    store.getState().ui.setOpenPanel('spawn');
+  };
   usePermissionToasts();
   useGlobalKeys();
   return (
@@ -87,14 +96,8 @@ function Hud(): JSX.Element {
         >
           Inspector
         </button>
-        <button
-          type="button"
-          className="btn btn--primary btn--sm"
-          onClick={() => {
-            store.getState().ui.setOpenPanel('spawn');
-          }}
-        >
-          + Spawn
+        <button type="button" className="btn btn--primary btn--sm" onClick={openSpawn}>
+          + Add penguin
         </button>
       </header>
       <aside className="hud__roster">
@@ -102,6 +105,18 @@ function Hud(): JSX.Element {
       </aside>
       <main className="hud__world" aria-label="World">
         <WorldCanvas />
+        {emptyWorld && panel !== 'spawn' ? (
+          <div className="hud__welcome" role="region" aria-label="Welcome">
+            <PenguinAvatar color={0x2a62c7} size={56} />
+            <div className="hud__welcome-text">
+              <strong>Your island is empty!</strong>
+              <span>Add a penguin to put an agent to work.</span>
+            </div>
+            <button type="button" className="btn btn--primary" onClick={openSpawn}>
+              Add a penguin
+            </button>
+          </div>
+        ) : null}
         <div className="hud__overlay-top-right">
           <Toasts />
         </div>

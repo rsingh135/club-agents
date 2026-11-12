@@ -54,6 +54,8 @@ export const ServerFrameSchema = z.discriminatedUnion('type', [
     hubId: z.string().min(1),
     protocolVersion: z.int().min(1),
     headSeq: SeqSchema,
+    /** Suggested working directory for new agents (where the hub was started). */
+    defaultCwd: z.string().min(1).optional(),
   }),
   z.object({ type: z.literal('snapshot'), seq: SeqSchema, world: WorldSchema }),
   z.object({ type: z.literal('events'), events: z.array(HubEventSchema) }),

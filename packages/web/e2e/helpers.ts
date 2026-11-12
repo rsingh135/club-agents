@@ -94,13 +94,14 @@ export async function spawnTestAgent(page: Page, displayName: string): Promise<s
   const before = await page.evaluate(
     () => Object.keys(window.__clubAgents?.store.getState().hub.world.agents ?? {}).length,
   );
-  await page.getByRole('button', { name: '+ Spawn' }).first().click();
-  const dialog = page.getByRole('dialog', { name: 'Spawn a penguin' });
+  await page.getByRole('button', { name: '+ Add penguin' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add a penguin' });
   await expect(dialog).toBeVisible();
-  await dialog.getByLabel('Agent kind').selectOption('test-agent');
-  await dialog.getByLabel('Working directory').fill(process.cwd());
-  await dialog.getByLabel(/^Name/).fill(displayName);
-  await dialog.getByRole('button', { name: 'Spawn', exact: true }).click();
+  await dialog.getByRole('radio', { name: /Test agent/ }).check();
+  await dialog.getByLabel('Project folder').fill(process.cwd());
+  await dialog.getByText('More options').click();
+  await dialog.getByLabel('Name', { exact: true }).fill(displayName);
+  await dialog.getByRole('button', { name: 'Add penguin', exact: true }).click();
   await expect(dialog).toBeHidden();
 
   await expect

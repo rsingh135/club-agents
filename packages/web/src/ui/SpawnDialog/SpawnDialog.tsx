@@ -1,12 +1,16 @@
 /**
- * Spawn a new agent: kind (from `world.kinds`), working directory, optional
- * name and first prompt. Uninstalled kinds need an explicit install confirm.
+ * Add a penguin: pick its colour and agent (a searchable card grid of
+ * `world.kinds`), confirm the project folder (pre-filled with the last one
+ * used, else the folder the hub was started in), and optionally give it a
+ * first task. Name and launch details sit under "More options".
+ * Uninstalled kinds need an explicit install confirm.
  */
-import { asKindId, type AgentKind, type HubCommandOf } from '@club-agents/protocol';
+import { asKindId, PENGUIN_COLORS, type AgentKind, type HubCommandOf } from '@club-agents/protocol';
 import { useEffect, useId, useMemo, useRef, useState, type JSX, type SyntheticEvent } from 'react';
 
 import { useAppStore, useAppStoreApi } from '../../state/react.js';
 import { useCommands } from '../hooks/useCommands.js';
+import { hexColor, PenguinAvatar } from '../shared/PenguinAvatar.js';
 import { isAbsolutePath, loadRecentCwds, rememberCwd } from './recentCwds.js';
 import { suggestName } from './names.js';
 import './SpawnDialog.css';
@@ -19,6 +23,17 @@ export interface SpawnDialogProps {
 export type SpawnFormField = 'kind' | 'cwd' | 'confirmInstall' | 'displayName';
 export type SpawnFormErrors = Partial<Record<SpawnFormField, string>>;
 
+/** Well-known agents listed right after the installed ones. */
+const FEATURED_KINDS: readonly string[] = [
+  'claude-acp',
+  'codex-acp',
+  'gemini',
+  'github-copilot-cli',
+  'cursor',
+  'opencode',
+  'goose',
+];
+
 export function validateSpawn(input: {
   kind: AgentKind | undefined;
   cwd: string;
@@ -26,12 +41,12 @@ export function validateSpawn(input: {
   displayName: string;
 }): SpawnFormErrors {
   const errors: SpawnFormErrors = {};
-  if (!input.kind) errors.kind = 'Pick an agent kind.';
+  if (!input.kind) errors.kind = 'Pick an agent.';
   const cwd = input.cwd.trim();
-  if (cwd.length === 0) errors.cwd = 'Working directory is required.';
-  else if (!isAbsolutePath(cwd)) errors.cwd = 'Use an absolute path (e.g. /Users/you/project).';
+  if (cwd.length === 0) errors.cwd = 'Project folder is required.';
+  else if (!isAbsolutePath(cwd)) errors.cwd = 'Use a full path (e.g. /Users/you/project).';
   if (input.kind && !input.kind.installed && !input.confirmInstall) {
-    errors.confirmInstall = 'Confirm the install to launch this kind for the first time.';
+    errors.confirmInstall = 'Confirm the download to launch this agent for the first time.';
   }
   if (input.displayName.trim().length > 64)
     errors.displayName = 'Keep the name under 64 characters.';
@@ -49,10 +64,38 @@ export function launchSummary(kind: AgentKind): string {
   }
 }
 
+/** Demo-only kinds, listed last so a real agent is the default pick. */
+const DEMO_KINDS: readonly string[] = ['test-agent'];
+
+/** Real agents before demo ones; installed first, then featured in listed order, then A–Z. */
+export function sortKinds(kinds: Iterable<AgentKind>): AgentKind[] {
+  const rank = (kind: AgentKind): number => {
+    const featured = FEATURED_KINDS.indexOf(kind.id);
+    return featured === -1 ? FEATURED_KINDS.length : featured;
+  };
+  return [...kinds].sort(
+    (a, b) =>
+      Number(DEMO_KINDS.includes(a.id)) - Number(DEMO_KINDS.includes(b.id)) ||
+      Number(b.installed) - Number(a.installed) ||
+      rank(a) - rank(b) ||
+      a.name.localeCompare(b.name),
+  );
+}
+
+export function matchesKind(kind: AgentKind, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return [kind.name, kind.id, kind.description ?? ''].some((text) =>
+    text.toLowerCase().includes(q),
+  );
+}
+
 export function SpawnDialog({ onClose, storage }: SpawnDialogProps): JSX.Element {
   const store = useAppStoreApi();
   const { run } = useCommands();
   const kinds = useAppStore((state) => state.hub.world.kinds);
+  const defaultCwd = useAppStore((state) => state.hub.connection.defaultCwd);
+  const agentCount = useAppStore((state) => Object.keys(state.hub.world.agents).length);
   const takenNames = useAppStore((state) =>
     Object.values(state.hub.world.agents)
       .map((agent) => agent.displayName)
@@ -60,17 +103,23 @@ export function SpawnDialog({ onClose, storage }: SpawnDialogProps): JSX.Element
   );
   const storageImpl = storage === undefined ? safeLocalStorage() : storage;
 
-  const kindList = useMemo(
-    () =>
-      Object.values(kinds).sort(
-        (a, b) => Number(b.installed) - Number(a.installed) || a.name.localeCompare(b.name),
-      ),
-    [kinds],
+  const kindList = useMemo(() => sortKinds(Object.values(kinds)), [kinds]);
+  const [query, setQuery] = useState('');
+  const visibleKinds = useMemo(
+    () => kindList.filter((kind) => matchesKind(kind, query)),
+    [kindList, query],
   );
   const [recent, setRecent] = useState<string[]>(() => loadRecentCwds(storageImpl));
   const [chosenKindId, setKindId] = useState<string | null>(null);
-  const kindId = chosenKindId ?? kindList[0]?.id ?? '';
-  const [cwd, setCwd] = useState<string>(() => recent[0] ?? '');
+  // A pick hidden by the search gives way to the top match, so what is
+  // highlighted is always what gets added.
+  const pickable = visibleKinds.length > 0 ? visibleKinds : kindList;
+  const kindId = pickable.find((item) => item.id === chosenKindId)?.id ?? pickable[0]?.id ?? '';
+  const [editedCwd, setCwd] = useState<string | null>(null);
+  const cwd = editedCwd ?? recent[0] ?? defaultCwd ?? '';
+  const [color, setColor] = useState<number>(
+    () => PENGUIN_COLORS[agentCount % PENGUIN_COLORS.length]?.color ?? 0x2a62c7,
+  );
   const [displayName, setDisplayName] = useState('');
   const [firstPrompt, setFirstPrompt] = useState('');
   const [confirmInstall, setConfirmInstall] = useState(false);
@@ -84,17 +133,18 @@ export function SpawnDialog({ onClose, storage }: SpawnDialogProps): JSX.Element
   const kind = kindList.find((item) => item.id === kindId);
   const ids = {
     title: useId(),
-    kind: useId(),
+    kinds: useId(),
+    search: useId(),
+    colors: useId(),
     cwd: useId(),
     name: useId(),
     prompt: useId(),
-    confirm: useId(),
     list: useId(),
   };
-  const firstFieldRef = useRef<HTMLSelectElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
-    firstFieldRef.current?.focus();
+    formRef.current?.querySelector<HTMLInputElement>('input[name="spawn-kind"]:checked')?.focus();
   }, []);
 
   useEffect(() => {
@@ -120,9 +170,10 @@ export function SpawnDialog({ onClose, storage }: SpawnDialogProps): JSX.Element
       kindId: asKindId(kind.id),
       cwd: trimmedCwd,
       displayName: name,
+      color,
     };
     if (!kind.installed) command.confirmInstall = true;
-    const spawned = await run(command, { failure: 'Spawn failed' });
+    const spawned = await run(command, { failure: 'Could not add penguin' });
     if (!spawned) {
       setSubmitting(false);
       return;
@@ -137,15 +188,18 @@ export function SpawnDialog({ onClose, storage }: SpawnDialogProps): JSX.Element
           agentId: spawned.agentId,
           blocks: [{ type: 'text', text: prompt }],
         },
-        { failure: 'First prompt not sent' },
+        { failure: 'First task not sent' },
       );
     }
     onClose();
   };
 
+  const colorName = PENGUIN_COLORS.find((item) => item.color === color)?.name ?? 'Custom';
+
   return (
     <div className="spawn-backdrop" onClick={onClose} role="presentation">
       <form
+        ref={formRef}
         className="spawn"
         role="dialog"
         aria-modal="true"
@@ -156,10 +210,13 @@ export function SpawnDialog({ onClose, storage }: SpawnDialogProps): JSX.Element
         onSubmit={(event) => {
           void submit(event);
         }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) void submit(event);
+        }}
         noValidate
       >
         <header className="panel-header spawn__head">
-          <h2 id={ids.title}>Spawn a penguin</h2>
+          <h2 id={ids.title}>Add a penguin</h2>
           <button
             type="button"
             className="btn btn--ghost btn--sm btn--icon"
@@ -179,49 +236,102 @@ export function SpawnDialog({ onClose, storage }: SpawnDialogProps): JSX.Element
             </ul>
           ) : null}
 
-          <div className="spawn__field">
-            <label className="label" htmlFor={ids.kind}>
-              Agent kind
-            </label>
-            {kindList.length === 0 ? (
-              <p className="muted">No agent kinds available yet. Is the hub connected?</p>
-            ) : (
-              <select
-                id={ids.kind}
-                ref={firstFieldRef}
-                className="select"
-                value={kindId}
-                aria-invalid={errors.kind ? 'true' : undefined}
-                onChange={(event) => {
-                  setKindId(event.target.value);
-                  setConfirmInstall(false);
-                }}
-              >
-                {kindList.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                    {item.version ? ` ${item.version}` : ''}
-                    {item.installed ? '' : ' (not installed)'}
-                  </option>
+          <section className="spawn__card" aria-label="Penguin preview">
+            <div className="spawn__preview">
+              <PenguinAvatar color={color} size={72} />
+              <span className="spawn__preview-name">{displayName.trim() || suggestion}</span>
+              <span className="spawn__preview-kind">{kind?.name ?? '—'}</span>
+            </div>
+            <fieldset className="spawn__colors">
+              <legend className="label" id={ids.colors}>
+                Colour <span className="muted">{colorName}</span>
+              </legend>
+              <div className="spawn__swatches">
+                {PENGUIN_COLORS.map((item) => (
+                  <label
+                    key={item.color}
+                    className="spawn__swatch"
+                    style={{ background: hexColor(item.color) }}
+                    title={item.name}
+                  >
+                    <input
+                      type="radio"
+                      name="spawn-color"
+                      className="sr-only"
+                      aria-label={item.name}
+                      checked={color === item.color}
+                      onChange={() => {
+                        setColor(item.color);
+                      }}
+                    />
+                  </label>
                 ))}
-              </select>
-            )}
-            {kind ? (
-              <div className="spawn__kind-meta">
-                <span className={`chip ${kind.installed ? 'chip--accent' : ''}`}>
-                  {kind.installed ? 'installed' : 'not installed'}
-                </span>
-                <span className="chip">{kind.source}</span>
-                <code className="spawn__launch" title={launchSummary(kind)}>
-                  {launchSummary(kind)}
-                </code>
               </div>
-            ) : null}
+            </fieldset>
+          </section>
+
+          <fieldset className="spawn__field">
+            <legend className="label" id={ids.kinds}>
+              Agent
+            </legend>
+            {kindList.length === 0 ? (
+              <p className="muted">No agents available yet. Is the hub connected?</p>
+            ) : (
+              <>
+                {kindList.length > 6 ? (
+                  <input
+                    id={ids.search}
+                    className="input spawn__search"
+                    type="search"
+                    value={query}
+                    placeholder={`Search ${kindList.length} agents…`}
+                    aria-label="Search agents"
+                    autoComplete="off"
+                    onChange={(event) => {
+                      setQuery(event.target.value);
+                      setConfirmInstall(false);
+                    }}
+                    onKeyDown={(event) => {
+                      // Enter picks the top match rather than submitting the form.
+                      if (event.key === 'Enter' && !event.metaKey && !event.ctrlKey)
+                        event.preventDefault();
+                    }}
+                  />
+                ) : null}
+                <div className="spawn__kinds" role="radiogroup" aria-labelledby={ids.kinds}>
+                  {visibleKinds.map((item) => (
+                    <label
+                      key={item.id}
+                      className={`spawn__kind${item.id === kindId ? ' is-selected' : ''}`}
+                      title={item.description}
+                    >
+                      <input
+                        type="radio"
+                        name="spawn-kind"
+                        className="sr-only"
+                        value={item.id}
+                        checked={item.id === kindId}
+                        onChange={() => {
+                          setKindId(item.id);
+                          setConfirmInstall(false);
+                        }}
+                      />
+                      <span className="spawn__kind-name">{item.name}</span>
+                      <span className={`spawn__kind-state${item.installed ? ' is-ready' : ''}`}>
+                        {item.installed ? 'Ready' : 'Download'}
+                      </span>
+                    </label>
+                  ))}
+                  {visibleKinds.length === 0 ? (
+                    <p className="muted spawn__none">No agents match “{query.trim()}”.</p>
+                  ) : null}
+                </div>
+              </>
+            )}
             {kind?.description ? <p className="muted spawn__desc">{kind.description}</p> : null}
             {kind && !kind.installed ? (
               <label className="spawn__confirm">
                 <input
-                  id={ids.confirm}
                   type="checkbox"
                   checked={confirmInstall}
                   aria-invalid={errors.confirmInstall ? 'true' : undefined}
@@ -230,20 +340,20 @@ export function SpawnDialog({ onClose, storage }: SpawnDialogProps): JSX.Element
                   }}
                 />
                 <span>
-                  First launch downloads and runs <code>{launchSummary(kind)}</code>. I understand
-                  this executes code on my machine.
+                  First launch downloads and runs <code>{launchSummary(kind)}</code> on this
+                  machine. OK to download.
                 </span>
               </label>
             ) : null}
-          </div>
+          </fieldset>
 
           <div className="spawn__field">
             <label className="label" htmlFor={ids.cwd}>
-              Working directory
+              Project folder
             </label>
             <input
               id={ids.cwd}
-              className="input"
+              className="input spawn__cwd"
               list={ids.list}
               value={cwd}
               placeholder="/Users/you/project"
@@ -259,22 +369,20 @@ export function SpawnDialog({ onClose, storage }: SpawnDialogProps): JSX.Element
                 <option key={item} value={item} />
               ))}
             </datalist>
-            {recent.length > 0 ? (
-              <div className="spawn__recent" aria-label="Recent directories">
-                {recent.map((item) => (
+            {recent.length > 1 ? (
+              <div className="spawn__recent" aria-label="Recent folders">
+                {recent.slice(0, 4).map((item) => (
                   <button
                     key={item}
                     type="button"
-                    className="btn btn--ghost btn--sm spawn__recent-item"
+                    className="chip spawn__recent-item"
                     title={item}
+                    aria-pressed={item === cwd}
                     onClick={() => {
                       setCwd(item);
                     }}
                   >
-                    {/* Ellipsis on the left keeps the meaningful tail of long paths. */}
-                    <span className="spawn__recent-text">
-                      <bdi>{item}</bdi>
-                    </span>
+                    {folderName(item)}
                   </button>
                 ))}
               </div>
@@ -282,10 +390,27 @@ export function SpawnDialog({ onClose, storage }: SpawnDialogProps): JSX.Element
             {errors.cwd ? <p className="field-error">{errors.cwd}</p> : null}
           </div>
 
-          <div className="spawn__row">
+          <div className="spawn__field">
+            <label className="label" htmlFor={ids.prompt}>
+              First task <span className="muted">(optional)</span>
+            </label>
+            <textarea
+              id={ids.prompt}
+              className="textarea"
+              rows={2}
+              value={firstPrompt}
+              placeholder="What should this penguin start on?"
+              onChange={(event) => {
+                setFirstPrompt(event.target.value);
+              }}
+            />
+          </div>
+
+          <details className="spawn__more">
+            <summary>More options</summary>
             <div className="spawn__field">
               <label className="label" htmlFor={ids.name}>
-                Name <span className="muted">(optional)</span>
+                Name
               </label>
               <input
                 id={ids.name}
@@ -299,23 +424,12 @@ export function SpawnDialog({ onClose, storage }: SpawnDialogProps): JSX.Element
                 }}
               />
             </div>
-          </div>
-
-          <div className="spawn__field">
-            <label className="label" htmlFor={ids.prompt}>
-              First prompt <span className="muted">(optional)</span>
-            </label>
-            <textarea
-              id={ids.prompt}
-              className="textarea"
-              rows={3}
-              value={firstPrompt}
-              placeholder="What should the penguin start on?"
-              onChange={(event) => {
-                setFirstPrompt(event.target.value);
-              }}
-            />
-          </div>
+            {kind ? (
+              <p className="spawn__launch">
+                Runs <code title={launchSummary(kind)}>{launchSummary(kind)}</code>
+              </p>
+            ) : null}
+          </details>
         </div>
 
         <footer className="spawn__foot">
@@ -327,12 +441,18 @@ export function SpawnDialog({ onClose, storage }: SpawnDialogProps): JSX.Element
             className="btn btn--primary"
             disabled={submitting || kindList.length === 0}
           >
-            {submitting ? 'Spawning…' : 'Spawn'}
+            {submitting ? 'Adding…' : 'Add penguin'}
           </button>
         </footer>
       </form>
     </div>
   );
+}
+
+/** Last path segment, for compact recent-folder chips. */
+export function folderName(path: string): string {
+  const parts = path.split(/[\\/]+/).filter(Boolean);
+  return parts.at(-1) ?? path;
 }
 
 function safeLocalStorage(): Storage | null {

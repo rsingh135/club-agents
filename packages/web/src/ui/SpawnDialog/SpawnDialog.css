@@ -6,17 +6,20 @@
   align-items: center;
   justify-content: center;
   padding: 16px;
-  background: rgba(0, 0, 0, 0.55);
+  background: rgba(4, 30, 64, 0.55);
 }
 .spawn {
-  width: min(560px, 100%);
+  width: min(600px, 100%);
   max-height: calc(100dvh - 32px);
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  background: var(--panel);
-  box-shadow: 6px 6px 0 rgba(0, 0, 0, 0.4);
+  overflow: hidden;
+  border: 3px solid var(--frame-dark);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(var(--panel), var(--panel-2));
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.8),
+    0 6px 0 rgba(4, 30, 64, 0.5);
 }
 .spawn__body {
   flex: 1;
@@ -25,37 +28,176 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 12px;
+  padding: 14px;
+}
+.spawn fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.spawn legend {
+  padding: 0;
+  margin-bottom: 4px;
 }
 .spawn__errors {
   margin: 0;
   padding: 8px 8px 8px 24px;
-  border: 1px solid var(--danger);
+  border: 2px solid var(--danger);
   border-radius: var(--radius);
-  background: var(--diff-del-bg);
+  background: #fde8e7;
+  color: var(--danger);
+  font-weight: 500;
 }
 .spawn__field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  flex: 1;
-}
-.spawn__row {
-  display: flex;
-  gap: 12px;
-}
-.spawn__kind-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: 6px;
-  margin-top: 4px;
+  min-width: 0;
 }
-.spawn__launch {
+
+/* Player-card style preview: big penguin on an ice tile plus colour swatches. */
+.spawn__card {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  padding: 12px;
+  border: 2px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: radial-gradient(ellipse 60% 80% at 20% 100%, #ffffff 0%, transparent 70%), #d6ecfc;
+}
+.spawn__preview {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 120px;
+  text-align: center;
+}
+.spawn__preview svg {
+  filter: drop-shadow(0 4px 0 rgba(4, 30, 64, 0.18));
+  transition: transform 160ms ease;
+}
+.spawn__preview:hover svg {
+  transform: translateY(-3px) rotate(-3deg);
+}
+.spawn__preview-name {
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.spawn__preview-kind {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
   color: var(--text-muted);
+}
+.spawn__colors {
+  flex: 1;
+}
+.spawn__swatches {
+  display: grid;
+  grid-template-columns: repeat(6, 32px);
+  gap: 8px;
+}
+.spawn__swatch {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  border: 3px solid #ffffff;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 2px var(--border-strong),
+    0 3px 0 rgba(4, 30, 64, 0.35);
+  cursor: pointer;
+  transition: transform 120ms ease;
+}
+.spawn__swatch:hover {
+  transform: scale(1.1);
+}
+.spawn__swatch:has(input:checked) {
+  box-shadow:
+    0 0 0 3px var(--gold-strong),
+    0 3px 0 rgba(4, 30, 64, 0.35);
+  transform: scale(1.12);
+}
+.spawn__swatch:has(input:checked)::after {
+  content: '✓';
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #ffffff;
+  font-weight: 700;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.5);
+}
+.spawn__swatch:has(input:focus-visible),
+.spawn__kind:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.spawn__search {
+  height: 32px;
+}
+.spawn__kinds {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px;
+  max-height: 176px;
+  overflow: auto;
+  padding: 2px 2px 4px;
+}
+.spawn__kind {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 2px solid var(--border);
+  border-radius: var(--radius);
+  background: #ffffff;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background 120ms ease;
+}
+.spawn__kind:hover {
+  border-color: var(--accent);
+}
+.spawn__kind.is-selected {
+  border-color: var(--accent-strong);
+  background: #fff6cf;
+  box-shadow: 0 0 0 2px var(--gold);
+}
+.spawn__kind-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--ink);
+}
+.spawn__kind-state {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.spawn__kind-state.is-ready {
+  color: var(--ok);
+}
+.spawn__kind-state.is-ready::before {
+  content: '● ';
+}
+.spawn__none {
+  grid-column: 1 / -1;
+  margin: 4px 0;
 }
 .spawn__desc {
   margin: 0;
@@ -64,39 +206,73 @@
   display: flex;
   gap: 8px;
   align-items: flex-start;
-  margin-top: 6px;
-  padding: 8px;
-  border: 1px dashed var(--warn);
+  padding: 8px 10px;
+  border: 2px dashed var(--warn);
   border-radius: var(--radius);
+  background: #fff8e6;
 }
 .spawn__confirm input {
-  margin-top: 2px;
+  margin-top: 3px;
+}
+.spawn__confirm code {
+  word-break: break-all;
+}
+.spawn__cwd {
+  font-family: var(--mono);
+  font-size: 13px;
 }
 .spawn__recent {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-  min-width: 0;
+  gap: 6px;
 }
 .spawn__recent-item {
-  max-width: 100%;
-  min-width: 0;
-  font-family: var(--mono);
-  font-size: 11px;
-  color: var(--text-muted);
-}
-.spawn__recent-text {
-  min-width: 0;
+  max-width: 180px;
+  height: 24px;
   overflow: hidden;
-  white-space: nowrap;
   text-overflow: ellipsis;
-  direction: rtl;
-  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.spawn__recent-item[aria-pressed='true'] {
+  border-color: var(--accent-strong);
+  background: var(--panel-3);
+}
+.spawn__more {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.spawn__more > summary {
+  width: max-content;
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--accent-strong);
+}
+.spawn__more[open] > summary {
+  margin-bottom: 8px;
+}
+.spawn__launch {
+  margin: 8px 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
 }
 .spawn__foot {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  padding: 10px 12px;
-  border-top: 1px solid var(--border);
+  padding: 10px 14px;
+  border-top: 2px solid var(--border);
+  background: var(--panel-2);
+}
+
+@media (max-width: 520px) {
+  .spawn__card {
+    flex-direction: column;
+  }
+  .spawn__swatches {
+    grid-template-columns: repeat(6, 1fr);
+  }
 }
