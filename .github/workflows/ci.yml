@@ -4,10 +4,14 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   ci:
@@ -22,7 +26,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 26
+          node-version: 24
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
@@ -33,6 +37,7 @@ jobs:
       - run: pnpm format:check
       - run: pnpm depcruise
       - run: pnpm test
+      - run: pnpm smoke
 
       - name: Install Playwright Chromium
         run: pnpm exec playwright install --with-deps chromium
@@ -45,3 +50,31 @@ jobs:
           name: playwright-report
           path: packages/web/playwright-report
           retention-days: 7
+
+  node-compat:
+    # Every supported Node: the engines floor, latest 22 LTS and current.
+    name: node ${{ matrix.node }} · ${{ matrix.os }} · test · smoke
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        node: ['22.16.0', '22', '26']
+        include:
+          - os: macos-latest
+            node: '24'
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm test
+      - run: pnpm smoke
