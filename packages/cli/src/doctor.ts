@@ -12,9 +12,9 @@ import { tokenPath, type HubConfig } from '@club-agents/hub';
 import { z } from 'zod';
 
 import { runningHubPorts } from './db.js';
+import { isSupportedNode, MIN_NODE_LABEL } from './node-version.js';
 import { resolveWebDist } from './web-dist.js';
 
-export const MIN_NODE_MAJOR = 26;
 export const AGENT_CLIS = ['claude', 'codex', 'gemini', 'grok', 'goose', 'opencode'] as const;
 export type AgentCli = (typeof AGENT_CLIS)[number];
 export const REGISTRY_TIMEOUT_MS = 5_000;
@@ -122,11 +122,6 @@ export function productionDoctorDeps(): DoctorDeps {
   };
 }
 
-export function nodeMajor(version: string): number {
-  const match = /^v?(\d+)/.exec(version);
-  return match?.[1] === undefined ? 0 : Number.parseInt(match[1], 10);
-}
-
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   const units = ['KB', 'MB', 'GB', 'TB'];
@@ -140,15 +135,14 @@ export function formatBytes(bytes: number): string {
 }
 
 function checkNode(deps: DoctorDeps): DoctorCheck {
-  const major = nodeMajor(deps.nodeVersion);
-  const ok = major >= MIN_NODE_MAJOR;
+  const ok = isSupportedNode(deps.nodeVersion);
   return {
     id: 'node',
     label: 'Node.js',
     status: ok ? 'ok' : 'fail',
     detail: ok
-      ? `${deps.nodeVersion} (>= ${MIN_NODE_MAJOR} required)`
-      : `${deps.nodeVersion} is too old; club-agents needs Node >= ${MIN_NODE_MAJOR} (node:sqlite)`,
+      ? `${deps.nodeVersion} (>= ${MIN_NODE_LABEL} required)`
+      : `${deps.nodeVersion} is too old; club-agents needs Node >= ${MIN_NODE_LABEL} (node:sqlite)`,
   };
 }
 

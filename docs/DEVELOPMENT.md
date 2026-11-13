@@ -4,7 +4,7 @@ Everything here was run against this tree; if a command stops working, fix the c
 
 ## Prerequisites
 
-- Node >= 26 (`node:sqlite` is built in; no native modules), pnpm >= 12 (`corepack enable` picks the
+- Node >= 22.16 (`node:sqlite` is built in; no native modules), pnpm >= 12 (`corepack enable` picks the
   version from `package.json#packageManager`).
 - `pnpm exec playwright install chromium` once for e2e.
 - For real agents: the agent's own login (`claude login`, `codex login`, ...). `club-agents doctor`

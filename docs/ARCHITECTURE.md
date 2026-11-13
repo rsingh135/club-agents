@@ -14,7 +14,7 @@ reference for anything not implemented yet; the ADRs in [adr/](adr) record the d
 │        ▲                                            SimState (pos, anim)    │
 └────────┼────────────────────────────────────────────────────────────────────┘
          │ ws://127.0.0.1:<port>/ws   hello/welcome/snapshot/events/cmd/ack/err
-┌────────┼────────────────────────── hub (Node 26) ───────────────────────────┐
+┌────────┼────────────────────────── hub (Node) ──────────────────────────────┐
 │  server/{http,ws,session}  ── token + Origin/Host checks, static SPA, CSP   │
 │        │                                                                    │
 │  core/{hub,command-handler,projector,coalescer,broadcaster,event-store}      │
@@ -130,7 +130,7 @@ protocol`; `core → persistence → protocol`; `agents/*` never import `server`
   `createRequire(import.meta.url).resolve('@club-agents/web/package.json')` + `dist/` finds the
   build wherever the packages are installed; falls back to the hub's monorepo-relative default,
   then to the hub's placeholder page with a warning.
-- `doctor` (`src/doctor.ts`): Node >= 26, `claude/codex/gemini/grok/goose/opencode` on PATH with
+- `doctor` (`src/doctor.ts`): Node >= 22.16, `claude/codex/gemini/grok/goose/opencode` on PATH with
   `--version`, registry reachability (5 s timeout), data dir mode/writability, database size, stale
   run tokens, web build. Probes are injected, output is a fixed-width report; exit 1 on a `FAIL`.
 - `db compact` (`src/db.ts`): `PRAGMA wal_checkpoint(TRUNCATE)` + `VACUUM` through `node:sqlite`;

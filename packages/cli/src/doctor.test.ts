@@ -6,7 +6,6 @@ import {
   findOnPath,
   formatBytes,
   formatDoctorReport,
-  nodeMajor,
   runDoctor,
   type DoctorDeps,
 } from './doctor.js';
@@ -41,7 +40,7 @@ describe('runDoctor', () => {
   it('reports node, every agent CLI, the registry, the data dir and the web app', async () => {
     const report = await runDoctor(config, deps());
     const byId = Object.fromEntries(report.checks.map((c) => [c.id, c]));
-    expect(byId['node']).toMatchObject({ status: 'ok', detail: 'v26.0.0 (>= 26 required)' });
+    expect(byId['node']).toMatchObject({ status: 'ok', detail: 'v26.0.0 (>= 22.16 required)' });
     for (const cli of AGENT_CLIS) expect(byId[`cli:${cli}`]).toBeDefined();
     expect(byId['cli:claude']).toMatchObject({
       status: 'ok',
@@ -148,7 +147,7 @@ describe('formatDoctorReport', () => {
     expect(text).toMatchInlineSnapshot(`
       "club-agents doctor
 
-        ok    Node.js       v26.0.0 (>= 26 required)
+        ok    Node.js       v26.0.0 (>= 22.16 required)
         ok    claude        /usr/local/bin/claude — 2.1.0 (Claude Code)
         ok    codex         /usr/local/bin/codex (version unknown)
         --    gemini        not on PATH
@@ -192,12 +191,6 @@ describe('formatDoctorReport', () => {
 });
 
 describe('helpers', () => {
-  it('nodeMajor parses v-prefixed and bare versions', () => {
-    expect(nodeMajor('v26.0.0')).toBe(26);
-    expect(nodeMajor('22.1.0')).toBe(22);
-    expect(nodeMajor('garbage')).toBe(0);
-  });
-
   it('formatBytes picks a unit', () => {
     expect(formatBytes(512)).toBe('512 B');
     expect(formatBytes(2048)).toBe('2.0 KB');

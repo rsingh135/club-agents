@@ -5,6 +5,9 @@
   "description": "club-agents local hub daemon: spawns ACP agents, keeps the event-sourced world log in SQLite, serves the SPA and the WebSocket API on 127.0.0.1.",
   "license": "MIT",
   "type": "module",
+  "engines": {
+    "node": ">=22.16"
+  },
   "bin": {
     "club-agents-hub": "./dist/main.js"
   },

@@ -12,8 +12,8 @@ so one adapter works for every agent that speaks it; no per-vendor code.
 
 ## Quickstart
 
-club-agents is not published to npm yet (`npx club-agents` is the planned one-liner). Today you
-run it from a checkout. Requirements: Node >= 26, pnpm >= 12.
+Club Agents is not published to npm yet (`npx club-agents` is the planned one-liner). Today you
+run it from a checkout. Requirements: Node >= 22.16 (22 LTS, 24 LTS or newer), pnpm >= 12.
 
 ```sh
 pnpm install
@@ -51,7 +51,7 @@ also run `pnpm --filter @club-agents/cli start --no-open`.
 $ club-agents doctor
 club-agents doctor
 
-  ok    Node.js       v26.0.0 (>= 26 required)
+  ok    Node.js       v26.0.0 (>= 22.16 required)
   ok    claude        /Users/me/.local/bin/claude — 2.1.318 (Claude Code)
   ok    codex         /opt/homebrew/bin/codex — codex-cli 0.162.1
   --    gemini        not on PATH
@@ -74,7 +74,7 @@ being wired in (`agent.spawn` answers `not_supported` until the CLI passes it to
  browser (Vite + React 19 HUD, PixiJS 8 world)
         │  WebSocket: snapshot + event stream, commands with acks
         ▼
- hub (Node 26 daemon on 127.0.0.1) ── SQLite event log (node:sqlite)
+ hub (Node daemon on 127.0.0.1) ── SQLite event log (node:sqlite)
         │  ACP over stdio (JSON-RPC 2.0)
         ▼
  agent subprocesses: claude-agent-acp, codex-acp, gemini --acp, test-agent, ...

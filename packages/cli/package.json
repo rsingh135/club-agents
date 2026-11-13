@@ -5,6 +5,9 @@
   "description": "`club-agents` command: starts the local hub and opens the world in your browser.",
   "license": "MIT",
   "type": "module",
+  "engines": {
+    "node": ">=22.16"
+  },
   "bin": {
     "club-agents": "./dist/main.js"
   },
