@@ -167,7 +167,7 @@ export class KindCatalog implements KindSource {
           installRoot: this.installer.installRoot,
           isInstalled: (k) => probeWith(k.launch.type === 'binary' ? dist : undefined)(k),
           onRejected: (rejected, reason) => {
-            this.logger?.warn({ kindId: rejected.id, reason }, 'registry entry rejected');
+            this.logger?.debug({ kindId: rejected.id, reason }, 'registry entry rejected');
           },
         });
         if (kind === null) continue;

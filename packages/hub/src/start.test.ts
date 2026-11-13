@@ -149,7 +149,7 @@ describe('hub over real HTTP + WebSocket', () => {
     expect(page.headers['content-security-policy']).toContain(
       `connect-src 'self' ws://127.0.0.1:${running.port}`,
     );
-    expect(page.body).toContain('club-agents hub is running');
+    expect(page.body).toContain('Club Agents hub is running');
   });
 
   it('rejects requests and upgrades with a foreign Host header (DNS rebinding) → 403', async () => {

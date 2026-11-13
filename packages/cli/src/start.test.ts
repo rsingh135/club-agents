@@ -99,13 +99,15 @@ describe('runStart', () => {
       webDist: '/pkg/web/dist',
     });
     expect(h.started[0]?.options.adapters).toEqual([]);
-    expect(h.out.join('')).toContain('club-agents hub ready → http://127.0.0.1:4411/#t=tok');
-    expect(h.out.join('')).toContain('data dir: /tmp/ca');
+    expect(h.out.join('')).toContain('Club Agents is running → http://127.0.0.1:4411/#t=tok');
+    expect(h.out.join('')).toContain('data: /tmp/ca');
+    expect(h.out.join('')).toContain('logs: /tmp/ca/hub.log');
     expect(h.openBrowser).toHaveBeenCalledWith('http://127.0.0.1:4411/#t=tok');
     expect(h.err).toEqual([]);
 
     h.signals.emit('SIGINT', 'SIGINT');
     expect(await exit).toBe(EXIT_OK);
+    expect(h.out.join('')).toContain('stopping Club Agents');
     expect(h.close).toHaveBeenCalledWith('signal SIGINT');
     expect(h.signals.listenerCount('SIGINT')).toBe(0);
     expect(h.signals.listenerCount('SIGTERM')).toBe(0);
@@ -123,7 +125,7 @@ describe('runStart', () => {
     const exit2 = runStart({ command: 'start', open: true, hub: {} }, broken.deps);
     await settle();
     expect(broken.err.join('')).toContain('could not open a browser (no display)');
-    expect(broken.out.join('')).toContain('hub ready');
+    expect(broken.out.join('')).toContain('Club Agents is running');
     broken.signals.emit('SIGINT', 'SIGINT');
     expect(await exit2).toBe(EXIT_OK);
   });
@@ -175,5 +177,25 @@ describe('runStart', () => {
     await settle();
     failing.signals.emit('SIGTERM', 'SIGTERM');
     expect(await exit2).toBe(EXIT_FAILURE);
+  });
+
+  it('keeps the terminal at warn unless a log level is asked for', async () => {
+    const levels: string[] = [];
+    const logger = (_config: unknown, level: string) => {
+      levels.push(level);
+      return silentLogger();
+    };
+    for (const [hub, env] of [
+      [{}, {}],
+      [{ logLevel: 'debug' as const }, {}],
+      [{}, { CLUB_AGENTS_LOG_LEVEL: 'trace' }],
+    ] as const) {
+      const h = harness({ logger, env });
+      const exit = runStart({ command: 'start', open: false, hub }, h.deps);
+      await settle();
+      h.signals.emit('SIGINT', 'SIGINT');
+      await exit;
+    }
+    expect(levels).toEqual(['warn', 'debug', 'trace']);
   });
 });

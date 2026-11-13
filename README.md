@@ -1,4 +1,4 @@
-# club-agents
+# Club Agents
 
 A Club Penguin-style 2D world where every penguin is an AI coding agent.
 
@@ -114,7 +114,7 @@ cross-package rules, `eslint-plugin-boundaries` for the web app's layers.
 
 ## Disclaimer
 
-club-agents is an independent open-source project. It is not affiliated with, endorsed by or
+Club Agents is an independent open-source project. It is not affiliated with, endorsed by or
 connected to The Walt Disney Company or Club Penguin. All art is original; no Club Penguin assets
 are used.
 

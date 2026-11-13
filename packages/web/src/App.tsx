@@ -81,7 +81,7 @@ function Hud(): JSX.Element {
       <header className="hud__top">
         <span className="hud__brand">
           <span className="hud__brand-mark" aria-hidden="true" />
-          club-agents
+          Club Agents
         </span>
         <ConnectionStatus />
         <span className="hud__spacer" />

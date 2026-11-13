@@ -5,6 +5,8 @@
  * signal forces exit). All I/O is injected so the flow is unit-testable.
  */
 import type { EventEmitter } from 'node:events';
+import { existsSync, mkdirSync, renameSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 
 import {
   configFromEnv,
@@ -14,6 +16,7 @@ import {
   type AgentAdapter,
   type HubConfig,
   type Logger,
+  type LogLevel,
   type RunningHub,
   type StartHubOptions,
 } from '@club-agents/hub';
@@ -27,7 +30,11 @@ export interface StartDeps {
   readonly startHub: (config: HubConfig, options: StartHubOptions) => Promise<RunningHub>;
   readonly openBrowser: (url: string) => Promise<void>;
   readonly adapters: (config: HubConfig, logger: Logger) => AgentAdapter[];
-  readonly logger: (config: HubConfig) => Logger;
+  /**
+   * `terminalLevel` is what reaches stderr; the full log (at `config.logLevel`)
+   * goes to `logFilePath(config)`.
+   */
+  readonly logger: (config: HubConfig, terminalLevel: LogLevel) => Logger;
   readonly env: NodeJS.ProcessEnv;
   readonly stdout: { write(chunk: string): unknown };
   readonly stderr: { write(chunk: string): unknown };
@@ -45,17 +52,36 @@ export function productionStartDeps(): StartDeps {
       await open(url);
     },
     adapters: defaultAdapters,
-    logger: (config) =>
-      createLogger({
-        level: config.logLevel,
+    logger: (config, terminalLevel) => {
+      const file = logFilePath(config);
+      prepareLogFile(config.dataDir, file);
+      return createLogger({
+        level: terminalLevel,
         pretty: process.stderr.isTTY,
         destination: process.stderr,
-      }),
+        file: { path: file, level: config.logLevel },
+      });
+    },
     env: process.env,
     stdout: process.stdout,
     stderr: process.stderr,
     signals: process,
   };
+}
+
+/** Rotate `hub.log` to `hub.log.1` on start once it passes this size. */
+export const LOG_ROTATE_BYTES = 10 * 1024 * 1024;
+
+/** Terminal log level when neither `--log-level` nor `CLUB_AGENTS_LOG_LEVEL` is set. */
+export const DEFAULT_TERMINAL_LOG_LEVEL: LogLevel = 'warn';
+
+export function logFilePath(config: Pick<HubConfig, 'dataDir'>): string {
+  return join(config.dataDir, 'hub.log');
+}
+
+function prepareLogFile(dataDir: string, file: string): void {
+  mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  if (existsSync(file) && statSync(file).size > LOG_ROTATE_BYTES) renameSync(file, `${file}.1`);
 }
 
 export const EXIT_OK = 0;
@@ -89,7 +115,9 @@ export async function runStart(args: StartArgs, deps: StartDeps): Promise<number
     return EXIT_USAGE;
   }
 
-  const logger = deps.logger(config);
+  const explicitLevel =
+    args.hub.logLevel !== undefined || deps.env['CLUB_AGENTS_LOG_LEVEL'] !== undefined;
+  const logger = deps.logger(config, explicitLevel ? config.logLevel : DEFAULT_TERMINAL_LOG_LEVEL);
   let running: RunningHub;
   try {
     running = await deps.startHub(config, { adapters: deps.adapters(config, logger), logger });
@@ -101,8 +129,9 @@ export async function runStart(args: StartArgs, deps: StartDeps): Promise<number
   deps.stdout.write(
     [
       '',
-      `  club-agents hub ready → ${running.url}`,
-      `  data dir: ${config.dataDir}`,
+      `  Club Agents is running → ${running.url}`,
+      `  data: ${config.dataDir}`,
+      `  logs: ${logFilePath(config)}`,
       '  press Ctrl-C to stop',
       '',
     ].join('\n'),
@@ -131,6 +160,7 @@ export async function runStart(args: StartArgs, deps: StartDeps): Promise<number
         return;
       }
       stopping = true;
+      deps.stdout.write('\n  stopping Club Agents…\n');
       logger.info({ signal }, 'stopping');
       running.close(`signal ${signal}`).then(
         () => {

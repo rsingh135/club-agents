@@ -70,9 +70,9 @@ export interface HttpServerOptions {
   readonly logger: Logger;
 }
 
-const PLACEHOLDER = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>club-agents hub</title>
+const PLACEHOLDER = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Club Agents hub</title>
 <style>body{font:16px system-ui;margin:3rem auto;max-width:40rem;padding:0 1rem;color:#222}code{background:#f3f3f3;padding:.1rem .3rem}</style>
-</head><body><h1>club-agents hub is running</h1>
+</head><body><h1>Club Agents hub is running</h1>
 <p>The web app has not been built. Run <code>pnpm --filter @club-agents/web build</code> or start it with <code>pnpm dev</code>.</p>
 <p>Health: <a href="/healthz">/healthz</a></p></body></html>`;
 
