@@ -1,0 +1,96 @@
+/**
+ * Builds the published `club-agents` package from the workspace sources:
+ *
+ *   dist/main.js         the `club-agents` bin (CLI + hub + protocol, bundled)
+ *   dist/test-agent.js   the scripted no-API-key agent the hub spawns
+ *   dist/web/            production build of the browser app
+ *   scripts/*.json       the test agent's bundled scripts
+ *   README.md, LICENSE   copied from the repository root
+ *
+ * Workspace packages are bundled; third-party packages stay `dependencies`
+ * and are installed by npm. The build fails if a third-party module would be
+ * bundled, so a new import cannot silently miss from `dependencies`.
+ */
+import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { build } from 'esbuild';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = join(here, '..', '..');
+const packages = join(root, 'packages');
+const dist = join(here, 'dist');
+
+const pkg = JSON.parse(readFileSync(join(here, 'package.json'), 'utf8'));
+const external = Object.keys(pkg.dependencies);
+
+function step(message) {
+  process.stdout.write(`[club-agents] ${message}\n`);
+}
+
+rmSync(dist, { recursive: true, force: true });
+rmSync(join(here, 'scripts'), { recursive: true, force: true });
+mkdirSync(dist, { recursive: true });
+
+step('bundling the CLI and the test agent');
+const result = await build({
+  entryPoints: {
+    main: join(packages, 'cli', 'src', 'main.ts'),
+    'test-agent': join(packages, 'test-agent', 'src', 'bin.ts'),
+  },
+  outdir: dist,
+  bundle: true,
+  splitting: true,
+  format: 'esm',
+  platform: 'node',
+  target: 'node22.16',
+  // Workspace packages resolve to their TypeScript sources.
+  conditions: ['@club-agents/source'],
+  external,
+  // Flat: code finds package.json, web/ and scripts/ relative to its own file.
+  chunkNames: '[name]-[hash]',
+  legalComments: 'none',
+  metafile: true,
+  logLevel: 'warning',
+});
+
+const bundledThirdParty = new Set(
+  Object.keys(result.metafile.inputs)
+    .filter((input) => input.includes('node_modules/') && !input.includes('/@club-agents/'))
+    .map((input) => {
+      const after = input.slice(input.lastIndexOf('node_modules/') + 'node_modules/'.length);
+      const parts = after.split('/');
+      return parts[0]?.startsWith('@') ? `${parts[0]}/${parts[1]}` : parts[0];
+    }),
+);
+if (bundledThirdParty.size > 0) {
+  throw new Error(
+    `third-party modules would be bundled: ${[...bundledThirdParty].join(', ')}. ` +
+      'Add them to packages/club-agents/package.json "dependencies".',
+  );
+}
+
+step('building the web app (production)');
+const web = spawnSync(
+  'pnpm',
+  [
+    ...['exec', 'vite', 'build', '--mode', 'production', '--emptyOutDir'],
+    ...['--outDir', join(dist, 'web'), '--sourcemap', 'false'],
+  ],
+  { cwd: join(packages, 'web'), stdio: ['ignore', 'ignore', 'inherit'] },
+);
+if (web.status !== 0) throw new Error(`vite build failed with status ${String(web.status)}`);
+if (!existsSync(join(dist, 'web', 'index.html'))) throw new Error('web build has no index.html');
+rmSync(join(dist, 'web', '.gitkeep'), { force: true });
+
+step('copying test agent scripts, README and LICENSE');
+cpSync(join(packages, 'test-agent', 'scripts'), join(here, 'scripts'), {
+  recursive: true,
+  filter: (source) => !source.endsWith('.md'),
+});
+cpSync(join(root, 'README.md'), join(here, 'README.md'));
+cpSync(join(root, 'LICENSE'), join(here, 'LICENSE'));
+
+step(`done → ${relative(root, dist)}`);

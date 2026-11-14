@@ -38,6 +38,7 @@ jobs:
       - run: pnpm depcruise
       - run: pnpm test
       - run: pnpm smoke
+      - run: pnpm smoke:package
 
       - name: Install Playwright Chromium
         run: pnpm exec playwright install --with-deps chromium
@@ -53,7 +54,7 @@ jobs:
 
   node-compat:
     # Every supported Node: the engines floor, latest 22 LTS and current.
-    name: node ${{ matrix.node }} · ${{ matrix.os }} · test · smoke
+    name: node ${{ matrix.node }} · ${{ matrix.os }} · test · smoke · package
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -78,3 +79,5 @@ jobs:
       - run: pnpm build
       - run: pnpm test
       - run: pnpm smoke
+      # The npm package, installed with npm, on every supported Node.
+      - run: pnpm smoke:package

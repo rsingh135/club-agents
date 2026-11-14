@@ -1,0 +1,59 @@
+{
+  "name": "club-agents",
+  "version": "0.1.0",
+  "description": "A Club Penguin-style world for watching, chatting with and approving your AI coding agents (ACP).",
+  "keywords": [
+    "acp",
+    "agent-client-protocol",
+    "ai-agents",
+    "coding-agents",
+    "claude-code",
+    "codex",
+    "gemini-cli",
+    "pixi",
+    "penguin"
+  ],
+  "homepage": "https://github.com/rsingh135/club-agents#readme",
+  "bugs": {
+    "url": "https://github.com/rsingh135/club-agents/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rsingh135/club-agents.git",
+    "directory": "packages/club-agents"
+  },
+  "license": "MIT",
+  "author": "Ranveer Singh",
+  "type": "module",
+  "bin": {
+    "club-agents": "./dist/main.js"
+  },
+  "files": [
+    "dist",
+    "scripts"
+  ],
+  "scripts": {
+    "bundle": "node build.mjs",
+    "prepack": "node build.mjs",
+    "lint": "eslint --max-warnings 0 build.mjs"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "2.4.0",
+    "open": "11.0.4",
+    "pino": "10.4.0",
+    "pino-pretty": "13.2.0",
+    "ulid": "3.0.2",
+    "ws": "8.22.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  },
+  "engines": {
+    "node": ">=22.16"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}

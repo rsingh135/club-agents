@@ -3,17 +3,24 @@
  * End-to-end smoke test of the built `club-agents` bin, run in CI on every
  * supported Node: boot it on a free port with a throw-away data dir, check
  * the banner, /healthz and the web app, stop it with SIGINT and require a
- * clean exit with nothing on stderr (no stray warnings or log noise).
+ * clean exit with nothing on stderr (no stray warnings or log noise). The
+ * ACP registry is served locally from the hub's test fixture, so the check
+ * does not depend on the network.
  *
- *   node scripts/smoke-cli.mjs
+ *   node scripts/smoke-cli.mjs [path/to/main.js]
+ *
+ * Without an argument it runs the workspace build (packages/cli/dist); the
+ * package smoke (scripts/smoke-package.mjs) passes the installed bin.
  */
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const TIMEOUT_MS = 30_000;
-const bin = join(import.meta.dirname, '..', 'packages', 'cli', 'dist', 'main.js');
+const bin =
+  process.argv[2] ?? join(import.meta.dirname, '..', 'packages', 'cli', 'dist', 'main.js');
 const dataDir = mkdtempSync(join(tmpdir(), 'club-agents-smoke-'));
 
 function fail(message) {
@@ -21,8 +28,28 @@ function fail(message) {
   process.exitCode = 1;
 }
 
+const registryJson = readFileSync(
+  join(
+    import.meta.dirname,
+    '..',
+    'packages',
+    'hub',
+    'src',
+    'agents',
+    'catalog',
+    '__fixtures__',
+    'registry.json',
+  ),
+);
+const registry = createServer((_req, res) => {
+  res.writeHead(200, { 'content-type': 'application/json' }).end(registryJson);
+});
+await new Promise((resolve) => registry.listen(0, '127.0.0.1', resolve));
+registry.unref();
+
 const env = { ...process.env };
 delete env.CLUB_AGENTS_LOG_LEVEL;
+env.CLUB_AGENTS_REGISTRY_URL = `http://127.0.0.1:${registry.address().port}/registry.json`;
 const child = spawn(process.execPath, [bin, '--no-open', '--port', '0', '--data-dir', dataDir], {
   env,
   stdio: ['ignore', 'pipe', 'pipe'],
@@ -73,7 +100,8 @@ try {
   child.kill('SIGKILL');
 } finally {
   clearTimeout(timer);
+  registry.close();
   rmSync(dataDir, { recursive: true, force: true });
 }
 
-if (process.exitCode !== 1) process.stdout.write(`smoke: ok on Node ${process.version}\n`);
+if (process.exitCode !== 1) process.stdout.write(`smoke: ok on Node ${process.version} (${bin})\n`);

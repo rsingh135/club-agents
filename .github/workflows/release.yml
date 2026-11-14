@@ -1,0 +1,67 @@
+name: Release
+
+# Push a tag `v<version>` matching packages/club-agents/package.json to
+# publish `club-agents` to npm (with provenance) and create the GitHub
+# release. See docs/DEVELOPMENT.md "Releasing".
+
+on:
+  push:
+    tags: ['v*']
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: publish to npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Add required reviewers to this environment to gate publishing.
+    environment: npm
+    permissions:
+      contents: write # create the GitHub release
+      id-token: write # npm provenance and trusted publishing
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Tag matches the package version
+        run: |
+          version=$(node -p "require('./packages/club-agents/package.json').version")
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match packages/club-agents version $version"
+            exit 1
+          fi
+
+      - run: pnpm build
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm smoke
+      - run: pnpm smoke:package
+
+      - name: Publish to npm
+        working-directory: packages/club-agents
+        # prepack rebuilds the bundle. Trusted publishing (OIDC) is used once
+        # configured on npmjs.com; until then NPM_TOKEN authenticates.
+        run: npm publish --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: GitHub release
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

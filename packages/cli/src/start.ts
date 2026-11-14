@@ -24,6 +24,7 @@ import { z } from 'zod';
 
 import { defaultAdapters } from './adapters.js';
 import type { StartArgs } from './args.js';
+import { PACKAGED_TEST_AGENT, packagedPath } from './packaged.js';
 import { resolveWebDist } from './web-dist.js';
 
 export interface StartDeps {
@@ -120,7 +121,12 @@ export async function runStart(args: StartArgs, deps: StartDeps): Promise<number
   const logger = deps.logger(config, explicitLevel ? config.logLevel : DEFAULT_TERMINAL_LOG_LEVEL);
   let running: RunningHub;
   try {
-    running = await deps.startHub(config, { adapters: deps.adapters(config, logger), logger });
+    const testAgentBin = packagedPath(PACKAGED_TEST_AGENT);
+    running = await deps.startHub(config, {
+      adapters: deps.adapters(config, logger),
+      logger,
+      ...(testAgentBin !== null && { testAgentBin }),
+    });
   } catch (error) {
     deps.stderr.write(`club-agents: failed to start the hub: ${describeError(error)}\n`);
     return EXIT_FAILURE;

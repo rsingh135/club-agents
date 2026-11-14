@@ -8,7 +8,7 @@ import type { AgentKind, KindId } from '@club-agents/protocol';
 
 import { HubError } from '../../errors.js';
 import type { Logger } from '../../log.js';
-import { fallbackBuiltinKinds, testAgentKind } from './builtin.js';
+import { fallbackBuiltinKinds, resolveTestAgentBin, testAgentKind } from './builtin.js';
 import {
   BinaryInstaller,
   describeLaunch,
@@ -37,6 +37,8 @@ export interface KindCatalogOptions {
   readonly logger?: Logger;
   /** Replace the builtin set (tests). */
   readonly builtins?: readonly AgentKind[];
+  /** Path of the scripted test agent's bin when it is not the workspace package. */
+  readonly testAgentBin?: string;
 }
 
 /** What the agent manager needs from the catalog. */
@@ -177,7 +179,7 @@ export class KindCatalog implements KindSource {
     }
     const builtins = this.options.builtins ?? [
       ...(this.registry === null ? fallbackBuiltinKinds() : []),
-      testAgentKind(),
+      testAgentKind(process.execPath, this.options.testAgentBin ?? resolveTestAgentBin()),
     ];
     for (const builtin of builtins) {
       if (kinds.has(builtin.id)) continue;

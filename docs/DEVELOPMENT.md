@@ -56,11 +56,14 @@ pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm e2e
 pnpm depcruise
 ```
 
-CI (`.github/workflows/ci.yml`) runs build, typecheck, lint, format:check, depcruise, test and e2e
-on every PR. `pnpm depcruise` currently reports pre-existing violations outside the hub
-(`protocol-imports-only-zod` fires on `packages/protocol/src/**/*.test.ts` importing vitest and
-fast-check, and two `no-circular` findings in `packages/web/src/state`); fixing the rule or the
-imports is tracked work, so expect a non-zero exit until then.
+```sh
+pnpm smoke             # boot the built CLI, check /healthz and the web app, clean Ctrl-C exit
+pnpm smoke:package     # pack the npm package, npm-install it in a temp dir, smoke the installed bin
+```
+
+CI (`.github/workflows/ci.yml`) runs build, typecheck, lint, format:check, depcruise, test, both
+smokes and e2e on every PR, plus test and both smokes on every supported Node (22.16.0, 22, 24 on
+macOS, 26).
 
 Conventions: TypeScript strict ESM, named exports, zod at every boundary (config, scripts,
 registry, frames), no `any`, no non-null assertions without a comment, tests colocated as
@@ -153,3 +156,28 @@ Zones are data plus one pure mapping; the renderer and nav grid pick them up aut
 4. **Tests.** Extend `semantics.test.ts` (facts → intent) and, if the hysteresis matters,
    `Scheduler.test.ts` (fake clock). Update the zone table in `docs/PLAN.md` only if the product
    behaviour changed.
+
+## The npm package
+
+`npx club-agents` installs `packages/club-agents`, the only published package; the workspace
+packages stay private. Its `build.mjs` (run by `prepack`, or `pnpm --filter club-agents bundle`)
+bundles the CLI, hub and protocol into `dist/main.js` and the scripted agent into
+`dist/test-agent.js` with esbuild, builds the web app in production mode into `dist/web/`, and
+copies the test agent's scripts, `README.md` and `LICENSE`. Third-party packages are not bundled:
+they are `dependencies` of `club-agents`, and the build fails if a new import would be bundled
+instead, so add it there. Code that finds files beside itself (`packages/cli/src/packaged.ts`,
+`cliVersion`, the test agent's scripts) relies on every chunk sitting directly in `dist/`.
+
+`pnpm smoke:package` is the check that matters for a release: it is what a user installs.
+
+## Releasing
+
+1. Bump `version` in `packages/club-agents/package.json` and merge to `main`.
+2. Tag that commit `v<version>` and push the tag. `.github/workflows/release.yml` checks the tag
+   matches the version, runs the checks and the package smoke, publishes to npm with provenance
+   and creates the GitHub release with generated notes.
+
+Publishing authenticates with npm trusted publishing (configure this repository and `release.yml`
+as a trusted publisher of `club-agents` on npmjs.com) or, until that exists, an `NPM_TOKEN`
+repository secret. The job runs in the `npm` environment; add required reviewers there to gate
+publishing.
