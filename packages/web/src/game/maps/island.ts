@@ -44,26 +44,32 @@ export const PIER_RECT = { x: 1168, y: 1130, w: 64, h: 120 } as const;
 /** Frozen pond east of the Plaza (decorative hole). */
 export const POND = { cx: 1560, cy: 820, rx: 90, ry: 48 } as const;
 
-const grid = (cx: number, cy: number, cols: number, rows: number, step = 40): Point[] => {
-  const pts: Point[] = [];
-  const x0 = cx - ((cols - 1) * step) / 2;
-  const y0 = cy - ((rows - 1) * step) / 2;
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) pts.push({ x: x0 + c * step, y: y0 + r * step });
-  }
-  return pts;
-};
+/** Horizontal / vertical distance two standing penguins need so neither nameplate is covered. */
+export const SLOT_GAP = { x: 72, y: 84 } as const;
 
-const ring = (cx: number, cy: number, radius: number, n: number): Point[] => {
+/**
+ * Staggered rows of standing slots centred on (cx, cy), `counts[i]` slots in
+ * row i, spaced `SLOT_GAP` apart so bodies and nameplates never overlap.
+ * Ordered nearest-centre first, so a quiet zone fills from the middle out.
+ * Slots within `SLOT_GAP` of any point in `avoid` are dropped.
+ */
+const rows = (
+  cx: number,
+  cy: number,
+  counts: readonly number[],
+  avoid: readonly Point[] = [],
+): Point[] => {
   const pts: Point[] = [];
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2 - Math.PI / 2;
-    pts.push({
-      x: Math.round(cx + Math.cos(a) * radius),
-      y: Math.round(cy + Math.sin(a) * radius),
-    });
-  }
-  return pts;
+  const y0 = cy - ((counts.length - 1) * SLOT_GAP.y) / 2;
+  counts.forEach((n, r) => {
+    const x0 = cx - ((n - 1) * SLOT_GAP.x) / 2;
+    for (let c = 0; c < n; c++) pts.push({ x: x0 + c * SLOT_GAP.x, y: y0 + r * SLOT_GAP.y });
+  });
+  const clear = (p: Point): boolean =>
+    avoid.every((a) => Math.abs(a.x - p.x) >= SLOT_GAP.x || Math.abs(a.y - p.y) >= SLOT_GAP.y);
+  return pts
+    .filter(clear)
+    .sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy));
 };
 
 const DEFAULT_MARKER = { rx: 120, ry: 56 } as const;
@@ -86,16 +92,26 @@ const zone = (
   marker,
 });
 
+/** Where the player's penguin starts; no agent slot sits on it. */
+const PLAYER_SPAWN: Point = { x: 1200, y: 780 };
+/** The four plaza lamp posts; no slot stands on one. */
+const PLAZA_LAMPS: readonly Point[] = [
+  { x: 1055, y: 790 },
+  { x: 1333, y: 790 },
+  { x: 1055, y: 560 },
+  { x: 1333, y: 560 },
+];
+
 export const ISLAND_ZONES: Readonly<Record<ZoneId, Zone>> = {
-  lookout: zone('lookout', 'Lookout', { x: 1200, y: 270 }, grid(1200, 275, 5, 1, 36), {
+  lookout: zone('lookout', 'Lookout', { x: 1200, y: 270 }, rows(1180, 300, [3, 2]), {
     x: 1200,
     y: 148,
   }),
-  library: zone('library', 'Library', { x: 560, y: 440 }, grid(560, 440, 4, 2, 44), {
+  library: zone('library', 'Library', { x: 560, y: 440 }, rows(560, 440, [3, 2]), {
     x: 560,
     y: 271,
   }),
-  workshop: zone('workshop', 'Workshop', { x: 1840, y: 450 }, grid(1840, 450, 4, 2, 44), {
+  workshop: zone('workshop', 'Workshop', { x: 1840, y: 450 }, rows(1840, 450, [3, 2]), {
     x: 1840,
     y: 269,
   }),
@@ -103,23 +119,26 @@ export const ISLAND_ZONES: Readonly<Record<ZoneId, Zone>> = {
     'plaza',
     'Plaza',
     { x: 1200, y: 690 },
-    [...ring(1200, 690, 80, 8), ...ring(1200, 690, 150, 8)],
-    { x: 1200, y: 480 },
+    rows(1200, 690, [3, 4, 5], [PLAYER_SPAWN, ...PLAZA_LAMPS]),
+    {
+      x: 1200,
+      y: 480,
+    },
   ),
   gate: zone(
     'gate',
     'Gate',
     { x: 1200, y: 975 },
-    grid(1200, 975, 5, 1, 44),
+    rows(1200, 1000, [5]),
     // Between the gate posts, like a sign: below would sit under Dock penguins.
     { x: 1200, y: 900 },
     NARROW_MARKER,
   ),
-  boiler_room: zone('boiler_room', 'Boiler Room', { x: 1990, y: 800 }, grid(1990, 805, 3, 2, 44), {
+  boiler_room: zone('boiler_room', 'Boiler Room', { x: 1990, y: 800 }, rows(1990, 805, [3, 2]), {
     x: 1990,
     y: 641,
   }),
-  lighthouse: zone('lighthouse', 'Lighthouse', { x: 520, y: 1000 }, grid(530, 1005, 3, 2, 40), {
+  lighthouse: zone('lighthouse', 'Lighthouse', { x: 520, y: 1000 }, rows(570, 1005, [3, 2]), {
     x: 340,
     y: 905,
   }),
@@ -127,7 +146,7 @@ export const ISLAND_ZONES: Readonly<Record<ZoneId, Zone>> = {
     'dock',
     'Dock',
     { x: 1200, y: 1085 },
-    grid(1200, 1085, 5, 1, 40),
+    rows(1200, 1085, [5]),
     { x: 1200, y: 1200 },
     NARROW_MARKER,
   ),
@@ -167,13 +186,10 @@ export const ISLAND_PROPS: readonly PropDef[] = [
   prop('gate-arch', 'gate_arch', 1140, 910, 120, 50, false),
   // Plaza
   prop('snowman', 'snowman', 1026, 548, 30, 30, true),
-  prop('lamp-1', 'lamp', 1055, 790, 12, 10, false),
-  prop('lamp-2', 'lamp', 1333, 790, 12, 10, false),
-  prop('lamp-3', 'lamp', 1055, 560, 12, 10, false),
-  prop('lamp-4', 'lamp', 1333, 560, 12, 10, false),
+  ...PLAZA_LAMPS.map((p, i) => prop(`lamp-${String(i + 1)}`, 'lamp', p.x, p.y, 12, 10, false)),
   prop('plaza-bench', 'bench', 1290, 520, 64, 12, false),
   // Dock
-  prop('crate-d', 'crate', 1080, 1115, 30, 24, true),
+  prop('crate-d', 'crate', 990, 1115, 30, 24, true),
   prop('lamp-d', 'lamp', 1250, 1130, 12, 10, false),
   // Scenery
   pine('tree-1', 820, 300),
@@ -219,7 +235,7 @@ export const ISLAND: MapData = {
   ],
   zones: ISLAND_ZONES,
   props: ISLAND_PROPS,
-  spawn: { x: 1200, y: 780 },
+  spawn: PLAYER_SPAWN,
   dockLanding: { x: 1200, y: 1232 },
   boatPath: [
     { x: 2200, y: 1380 },

@@ -83,5 +83,37 @@ export const pickWanderTarget = (e: Entity, home: Point): Point => {
   return { x: home.x + Math.cos(a) * r, y: home.y + Math.sin(a) * r };
 };
 
+/**
+ * Idle penguins keep out of this box around each other: a nameplate is about
+ * as wide as `x`, and a body plus its nameplate as tall as `y`. Matches the
+ * map's `SLOT_GAP`.
+ */
+export const PERSONAL_SPACE = { x: 72, y: 84 } as const;
+const WANDER_TRIES = 8;
+
+/**
+ * Like `pickWanderTarget`, but skips spots inside the `PERSONAL_SPACE` box of any
+ * point in `occupied` (other penguins and where they are heading) or not
+ * walkable. `null` means stay put this time.
+ */
+export const pickClearWanderTarget = (
+  e: Entity,
+  home: Point,
+  occupied: readonly Point[],
+  isWalkable: (p: Point) => boolean,
+): Point | null => {
+  for (let i = 0; i < WANDER_TRIES; i += 1) {
+    const candidate = pickWanderTarget(e, home);
+    if (!isWalkable(candidate)) continue;
+    const crowded = occupied.some(
+      (p) =>
+        Math.abs(p.x - candidate.x) < PERSONAL_SPACE.x &&
+        Math.abs(p.y - candidate.y) < PERSONAL_SPACE.y,
+    );
+    if (!crowded) return candidate;
+  }
+  return null;
+};
+
 export const nextWanderDelay = (e: Entity): number =>
   e.rng.range(WANDER_PAUSE_MS[0], WANDER_PAUSE_MS[1]);

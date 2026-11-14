@@ -20,7 +20,7 @@ import { createBoatGraphics, createPropViews } from './scene/PropView.js';
 import { dist, type Point } from './sim/geometry.js';
 import {
   nextWanderDelay,
-  pickWanderTarget,
+  pickClearWanderTarget,
   resolveAnim,
   steer,
   stepMover,
@@ -35,7 +35,8 @@ import type { EmoteKind } from './sim/semantics.js';
 import { createEntity, type Entity, PLAYER_ID, type SimState } from './sim/SimState.js';
 
 const BOAT_SPEED = 160;
-const PLAYER_COLOR = 0x3b82f6;
+/** Same Blue as `PLAYER_PENGUIN_COLOR` (protocol), which agents never default to. */
+const PLAYER_COLOR = 0x2a62c7;
 const PLAYER_POS_HZ = 10;
 const MAX_FRAME_MS = 1000;
 const SUBSTEP_MS = 50;
@@ -457,14 +458,34 @@ class Game implements GameApi {
     }
 
     if (e.wanderAllowed && e.wanderHome && sim.now >= e.nextWanderAt) {
-      const candidate = pickWanderTarget(e, e.wanderHome);
-      if (this.nav.isWalkable(candidate)) {
+      const candidate = pickClearWanderTarget(e, e.wanderHome, this.occupiedBy(e), (p) =>
+        this.nav.isWalkable(p),
+      );
+      if (candidate !== null) {
         e.speed = WANDER_SPEED;
         e.path = this.nav.findPath({ x: e.x, y: e.y }, candidate);
       }
       e.nextWanderAt = sim.now + nextWanderDelay(e);
     }
     e.anim = resolveAnim(e);
+  }
+
+  /**
+   * Where a wandering penguin should not stop: every other penguin (player
+   * included), where each is heading, and every prop (lamps, signs, trees).
+   */
+  private occupiedBy(self: Entity): Point[] {
+    const out: Point[] = this.map.props.map((p) => ({
+      x: p.rect.x + p.rect.w / 2,
+      y: p.rect.y + p.rect.h / 2,
+    }));
+    for (const other of [this.sim.player, ...this.sim.entities.values()]) {
+      if (other === self || other.removed) continue;
+      out.push({ x: other.x, y: other.y });
+      const end = other.path[other.path.length - 1];
+      if (end !== undefined) out.push(end);
+    }
+    return out;
   }
 
   private boardBoat(e: Entity): void {

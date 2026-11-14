@@ -4,6 +4,8 @@ import { createRng } from './rng.js';
 import {
   facingFor,
   idleAnimFor,
+  PERSONAL_SPACE,
+  pickClearWanderTarget,
   resolveAnim,
   scaleXFor,
   steer,
@@ -95,5 +97,35 @@ describe('steer', () => {
     const p = steer(e, { x: 1, y: 1 }, 1000);
     expect(Math.hypot(p.x, p.y)).toBeCloseTo(110);
     expect(steer(e, { x: 0, y: 0 }, 1000)).toEqual({ x: 0, y: 0 });
+  });
+});
+
+describe('pickClearWanderTarget', () => {
+  const home = { x: 100, y: 100 };
+  const walkable = () => true;
+
+  it('never picks a spot within personal space of another penguin', () => {
+    const others = [
+      { x: 140, y: 100 },
+      { x: 60, y: 100 },
+    ];
+    const e = entity(100, 100);
+    for (let i = 0; i < 200; i += 1) {
+      const p = pickClearWanderTarget(e, home, others, walkable);
+      if (p === null) continue;
+      for (const o of others) {
+        const clear =
+          Math.abs(p.x - o.x) >= PERSONAL_SPACE.x || Math.abs(p.y - o.y) >= PERSONAL_SPACE.y;
+        expect(clear).toBe(true);
+      }
+    }
+  });
+
+  it('stays put when every spot is crowded or blocked', () => {
+    const e = entity(100, 100);
+    expect(pickClearWanderTarget(e, home, [], () => false)).toBeNull();
+    const crowd = [];
+    for (let x = 0; x <= 200; x += 20) for (let y = 0; y <= 200; y += 20) crowd.push({ x, y });
+    expect(pickClearWanderTarget(e, home, crowd, walkable)).toBeNull();
   });
 });

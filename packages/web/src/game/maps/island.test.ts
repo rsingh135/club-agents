@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createNavMesh } from '../sim/pathfinding/index.js';
 
-import { ISLAND, ZONE_LIST } from './island.js';
+import { ISLAND, SLOT_GAP, ZONE_LIST } from './island.js';
 import { ZONE_IDS } from './types.js';
 
 const nav = createNavMesh(ISLAND);
@@ -19,6 +19,22 @@ describe('island map', () => {
         expect(nav.isWalkable(s), `${z.id} slot ${i}`).toBe(true);
       });
       expect(z.slots.length).toBeGreaterThanOrEqual(5);
+    }
+  });
+
+  it('spaces every standing slot (and the player spawn) so nameplates never overlap', () => {
+    const points = [
+      { id: 'player spawn', p: ISLAND.spawn },
+      ...ZONE_LIST.flatMap((z) => z.slots.map((p, i) => ({ id: `${z.id} slot ${i}`, p }))),
+    ];
+    for (let i = 0; i < points.length; i++) {
+      for (let j = i + 1; j < points.length; j++) {
+        const a = points[i]!;
+        const b = points[j]!;
+        const clear =
+          Math.abs(a.p.x - b.p.x) >= SLOT_GAP.x || Math.abs(a.p.y - b.p.y) >= SLOT_GAP.y;
+        expect(clear, `${a.id} vs ${b.id}`).toBe(true);
+      }
     }
   });
 
@@ -73,8 +89,19 @@ describe('island map', () => {
     }
   });
 
-  it('has unique prop ids and blocking props off the slots', () => {
+  it('has unique prop ids and keeps every prop off the standing slots', () => {
     const ids = ISLAND.props.map((p) => p.id);
     expect(new Set(ids).size).toBe(ids.length);
+    for (const prop of ISLAND.props) {
+      for (const z of ZONE_LIST) {
+        z.slots.forEach((slot, i) => {
+          // A penguin body is ~44px wide; tall props (lamps) rise above their base.
+          const cx = prop.rect.x + prop.rect.w / 2;
+          const cy = prop.rect.y + prop.rect.h / 2;
+          const onIt = Math.abs(slot.x - cx) < 40 && Math.abs(slot.y - cy) < 48;
+          expect(onIt, `${prop.id} on ${z.id} slot ${i}`).toBe(false);
+        });
+      }
+    }
   });
 });
