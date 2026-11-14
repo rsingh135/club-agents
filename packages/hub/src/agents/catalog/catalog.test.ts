@@ -17,6 +17,7 @@ import { asKindId, type AgentKind } from '@club-agents/protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { HubError } from '../../errors.js';
+import { createLogger } from '../../log.js';
 import { fallbackBuiltinKinds, resolveTestAgentBin, testAgentKind } from './builtin.js';
 import { KindCatalog } from './catalog.js';
 import {
@@ -275,6 +276,31 @@ describe('loadRegistry', () => {
     });
     expect(second.origin).toBe('cache');
     expect(second.registry?.agents).toHaveLength(4);
+  });
+
+  it('logs one short line when the registry is unreachable', async () => {
+    const lines: Array<{ level: number; msg: string; reason?: string }> = [];
+    const sink = {
+      write: (line: string) => lines.push(JSON.parse(line) as (typeof lines)[number]),
+    };
+    const logger = createLogger({
+      level: 'info',
+      destination: sink as unknown as NodeJS.WritableStream,
+    });
+    const timeout = () => Promise.reject(new DOMException('aborted', 'TimeoutError'));
+    await loadRegistry({
+      url: 'https://example.com/r.json',
+      cacheDir: dir,
+      fetch: timeout,
+      logger,
+    });
+    expect(lines).toEqual([
+      expect.objectContaining({
+        level: 40,
+        msg: 'agent registry unreachable; only the built-in agents are offered',
+        reason: 'request timed out',
+      }),
+    ]);
   });
 
   it('returns none when offline without a cache, or when the payload is invalid', async () => {

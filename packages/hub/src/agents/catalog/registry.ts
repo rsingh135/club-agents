@@ -262,10 +262,21 @@ export interface LoadedRegistry {
   readonly origin: RegistryOrigin;
 }
 
+/** One short line for logs: "timed out after 5s", "HTTP 404", "getaddrinfo ENOTFOUND …". */
+function describeFetchError(error: unknown): string {
+  if (error instanceof Error && error.name === 'TimeoutError') return 'request timed out';
+  if (error instanceof Error) {
+    const cause = (error as { cause?: unknown }).cause;
+    return cause instanceof Error ? `${error.message}: ${cause.message}` : error.message;
+  }
+  return String(error);
+}
+
 /** Fetch the registry (then cache it); fall back to the cache; else `null`. */
 export async function loadRegistry(options: RegistryLoaderOptions): Promise<LoadedRegistry> {
   const cachePath = join(options.cacheDir, REGISTRY_CACHE_FILE);
   const doFetch = options.fetch ?? globalThis.fetch;
+  let fetchFailure: string;
   try {
     const response = await doFetch(options.url, {
       signal: AbortSignal.timeout(options.timeoutMs ?? REGISTRY_FETCH_TIMEOUT_MS),
@@ -283,17 +294,26 @@ export async function loadRegistry(options: RegistryLoaderOptions): Promise<Load
     }
     return { registry, origin: 'network' };
   } catch (error) {
-    options.logger?.warn({ err: error, url: options.url }, 'registry fetch failed');
+    fetchFailure = describeFetchError(error);
+    options.logger?.debug({ err: error, url: options.url }, 'registry fetch failed');
   }
   if (existsSync(cachePath)) {
     try {
       const registry = parseRegistry(JSON.parse(readFileSync(cachePath, 'utf8')), (bad) => {
         options.logger?.warn(bad, 'invalid cached registry entry skipped');
       });
+      options.logger?.info(
+        { url: options.url, reason: fetchFailure },
+        'agent registry unreachable; using the cached agent list',
+      );
       return { registry, origin: 'cache' };
     } catch (error) {
       options.logger?.warn({ err: error, cachePath }, 'cached registry unreadable');
     }
   }
+  options.logger?.warn(
+    { url: options.url, reason: fetchFailure },
+    'agent registry unreachable; only the built-in agents are offered',
+  );
   return { registry: null, origin: 'none' };
 }
