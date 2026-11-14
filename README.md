@@ -97,7 +97,8 @@ pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm e2e
 ```
 
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) has the full loop, e2e and contract tests, and how to
-add an agent kind or a zone.
+add an agent kind or a zone. See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request,
+and [SECURITY.md](SECURITY.md) to report a vulnerability.
 
 Package layout (`pnpm` workspaces, scope `@club-agents/*`):
 
