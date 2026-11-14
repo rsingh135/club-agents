@@ -7,7 +7,12 @@ import {
   fakeTurnId,
   stamp,
 } from './__fixtures__/scenario.js';
-import type { Agent } from './schemas/world.js';
+import {
+  defaultPenguinColor,
+  PENGUIN_COLORS,
+  PLAYER_PENGUIN_COLOR,
+  type Agent,
+} from './schemas/world.js';
 import { SCHEMA_VERSION, WORLD_SCHEMA_VERSION, checkInvariants, emptyWorld } from './world.js';
 
 const agent = fakeAgentId(1);
@@ -150,5 +155,22 @@ describe('checkInvariants: tool call / permission links', () => {
       },
     };
     expect(checkInvariants(foreignAgent).join('\n')).toMatch(/disagree on agent/);
+  });
+});
+
+describe('defaultPenguinColor', () => {
+  it('skips the player blue and colours already worn', () => {
+    expect(defaultPenguinColor([])).toBe(0xd8292f);
+    expect(defaultPenguinColor([0xd8292f])).toBe(0x2e9b3a);
+    expect(defaultPenguinColor([0x2e9b3a])).toBe(0xd8292f);
+  });
+
+  it('cycles the agent colours once every colour is taken', () => {
+    const agentColors = PENGUIN_COLORS.map((c) => c.color).filter(
+      (c) => c !== PLAYER_PENGUIN_COLOR,
+    );
+    const next = defaultPenguinColor(agentColors);
+    expect(next).not.toBe(PLAYER_PENGUIN_COLOR);
+    expect(agentColors).toContain(next);
   });
 });

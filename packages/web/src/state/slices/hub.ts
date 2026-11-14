@@ -35,6 +35,8 @@ export interface HubSlice {
   world: World;
   /** Equal to `world.seq`; kept explicit so `hello.afterSeq` reads one field. */
   lastSeq: number;
+  /** Count of snapshots applied; lets listeners tell a world replacement from live events. */
+  snapshots: number;
   connection: ConnectionState;
   applySnapshot(world: World): void;
   /**
@@ -68,6 +70,7 @@ export function createHubSlice(
   return {
     world,
     lastSeq: world.seq,
+    snapshots: 0,
     connection: {
       status: 'idle',
       attempt: 0,
@@ -80,7 +83,7 @@ export function createHubSlice(
 
     applySnapshot(next) {
       set((state) => ({
-        hub: { ...state.hub, world: next, lastSeq: next.seq },
+        hub: { ...state.hub, world: next, lastSeq: next.seq, snapshots: state.hub.snapshots + 1 },
         ui: state.ui.eventRing.length > 0 ? { ...state.ui, eventRing: [] } : state.ui,
       }));
     },

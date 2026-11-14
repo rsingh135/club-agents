@@ -146,6 +146,22 @@ export const PENGUIN_COLORS = [
   { name: 'Black', color: 0x3a3a46 },
 ] as const;
 
+/** The local player's penguin is always Blue; agents default to other colours. */
+export const PLAYER_PENGUIN_COLOR = 0x2a62c7;
+
+/**
+ * Default colour for a new agent: the first palette colour that neither the
+ * player nor an existing agent wears, cycling through the palette once every
+ * colour is taken.
+ */
+export function defaultPenguinColor(taken: readonly number[]): number {
+  const used = new Set([PLAYER_PENGUIN_COLOR, ...taken]);
+  const free = PENGUIN_COLORS.find((item) => !used.has(item.color));
+  if (free !== undefined) return free.color;
+  const agents = PENGUIN_COLORS.filter((item) => item.color !== PLAYER_PENGUIN_COLOR);
+  return agents[taken.length % agents.length]?.color ?? PLAYER_PENGUIN_COLOR;
+}
+
 export const AppearanceSchema = z.object({
   /** Body tint, 0xRRGGBB. */
   color: ColorSchema,

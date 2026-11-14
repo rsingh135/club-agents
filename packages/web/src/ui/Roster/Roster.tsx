@@ -4,7 +4,7 @@
  * camera; double-click (or Enter on the already-selected row, or the menu's
  * "Open chat") opens the chat.
  */
-import type { AgentFacts, AgentId } from '@club-agents/protocol';
+import { PLAYER_PENGUIN_COLOR, type AgentFacts, type AgentId } from '@club-agents/protocol';
 import {
   useEffect,
   useRef,
@@ -315,19 +315,21 @@ export function Roster(): JSX.Element {
     <section className="roster" aria-label="Penguins">
       <header className="panel-header">
         <h2>Penguins ({facts.length})</h2>
-        <button
-          type="button"
-          className="btn btn--primary btn--sm"
-          onClick={() => {
-            store.getState().ui.setOpenPanel('spawn');
-          }}
-        >
-          + Add
-        </button>
+        {facts.length > 0 ? (
+          <button
+            type="button"
+            className="btn btn--primary btn--sm"
+            onClick={() => {
+              store.getState().ui.setOpenPanel('spawn');
+            }}
+          >
+            + Add
+          </button>
+        ) : null}
       </header>
       {facts.length === 0 ? (
         <div className="empty roster-empty">
-          <PenguinAvatar color={0x2a62c7} size={48} />
+          <PenguinAvatar color={PLAYER_PENGUIN_COLOR} size={48} />
           <p>No penguins yet.</p>
           <button
             type="button"

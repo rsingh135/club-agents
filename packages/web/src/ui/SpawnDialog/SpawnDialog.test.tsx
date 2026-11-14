@@ -20,6 +20,7 @@ import {
   SpawnDialog,
   sortKinds,
   validateSpawn,
+  withInlineCode,
 } from './SpawnDialog.js';
 
 function memStorage() {
@@ -226,5 +227,16 @@ describe('launchSummary', () => {
         installed: false,
       }),
     ).toBe('npx @agentclientprotocol/claude-agent-acp@0.100.0');
+  });
+});
+
+describe('withInlineCode', () => {
+  it('turns backtick spans into <code> and leaves the rest as text', () => {
+    const parts = withInlineCode('Claude Code (needs `claude login`).');
+    expect(parts[0]).toBe('Claude Code (needs ');
+    expect(parts[1]).toMatchObject({ type: 'code', props: { children: 'claude login' } });
+    expect(parts[2]).toBe(').');
+    expect(withInlineCode('no code here')).toEqual(['no code here']);
+    expect(withInlineCode('stray ` tick')).toEqual(['stray ` tick']);
   });
 });

@@ -5,7 +5,13 @@
  * first task. Name and launch details sit under "More options".
  * Uninstalled kinds need an explicit install confirm.
  */
-import { asKindId, PENGUIN_COLORS, type AgentKind, type HubCommandOf } from '@club-agents/protocol';
+import {
+  asKindId,
+  defaultPenguinColor,
+  PENGUIN_COLORS,
+  type AgentKind,
+  type HubCommandOf,
+} from '@club-agents/protocol';
 import { useEffect, useId, useMemo, useRef, useState, type JSX, type SyntheticEvent } from 'react';
 
 import { useAppStore, useAppStoreApi } from '../../state/react.js';
@@ -90,12 +96,28 @@ export function matchesKind(kind: AgentKind, query: string): boolean {
   );
 }
 
+/**
+ * Registry descriptions use Markdown-style `code` spans; show them as code
+ * instead of raw backticks. Plain React text, so nothing is parsed as HTML.
+ */
+export function withInlineCode(text: string): Array<string | JSX.Element> {
+  return text
+    .split(/(`[^`]+`)/)
+    .filter((part) => part !== '')
+    .map((part, index) =>
+      part.length > 2 && part.startsWith('`') && part.endsWith('`') ? (
+        <code key={index}>{part.slice(1, -1)}</code>
+      ) : (
+        part
+      ),
+    );
+}
+
 export function SpawnDialog({ onClose, storage }: SpawnDialogProps): JSX.Element {
   const store = useAppStoreApi();
   const { run } = useCommands();
   const kinds = useAppStore((state) => state.hub.world.kinds);
   const defaultCwd = useAppStore((state) => state.hub.connection.defaultCwd);
-  const agentCount = useAppStore((state) => Object.keys(state.hub.world.agents).length);
   const takenNames = useAppStore((state) =>
     Object.values(state.hub.world.agents)
       .map((agent) => agent.displayName)
@@ -117,8 +139,10 @@ export function SpawnDialog({ onClose, storage }: SpawnDialogProps): JSX.Element
   const kindId = pickable.find((item) => item.id === chosenKindId)?.id ?? pickable[0]?.id ?? '';
   const [editedCwd, setCwd] = useState<string | null>(null);
   const cwd = editedCwd ?? recent[0] ?? defaultCwd ?? '';
-  const [color, setColor] = useState<number>(
-    () => PENGUIN_COLORS[agentCount % PENGUIN_COLORS.length]?.color ?? 0x2a62c7,
+  const [color, setColor] = useState<number>(() =>
+    defaultPenguinColor(
+      Object.values(store.getState().hub.world.agents).map((agent) => agent.appearance.color),
+    ),
   );
   const [displayName, setDisplayName] = useState('');
   const [firstPrompt, setFirstPrompt] = useState('');
@@ -303,7 +327,7 @@ export function SpawnDialog({ onClose, storage }: SpawnDialogProps): JSX.Element
                     <label
                       key={item.id}
                       className={`spawn__kind${item.id === kindId ? ' is-selected' : ''}`}
-                      title={item.description}
+                      title={item.description?.replaceAll('`', '')}
                     >
                       <input
                         type="radio"
@@ -328,7 +352,9 @@ export function SpawnDialog({ onClose, storage }: SpawnDialogProps): JSX.Element
                 </div>
               </>
             )}
-            {kind?.description ? <p className="muted spawn__desc">{kind.description}</p> : null}
+            {kind?.description ? (
+              <p className="muted spawn__desc">{withInlineCode(kind.description)}</p>
+            ) : null}
             {kind && !kind.installed ? (
               <label className="spawn__confirm">
                 <input

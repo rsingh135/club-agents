@@ -132,6 +132,24 @@
   gap: 6px;
   cursor: pointer;
   font-size: 12px;
+  list-style: none;
+}
+.chat-thought summary::-webkit-details-marker {
+  display: none;
+}
+/* inline-flex drops the native marker; draw the same ▶ the other disclosures use. */
+.chat-thought summary::before {
+  content: '▶';
+  font-size: 0.75em;
+  transition: transform 120ms ease;
+}
+.chat-thought[open] summary::before {
+  transform: rotate(90deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-thought summary::before {
+    transition: none;
+  }
 }
 .chat-thought__text {
   margin-top: 4px;

@@ -2,14 +2,15 @@
  * HUD shell: top bar, roster, world viewport with overlays, side panel.
  * Everything reads the store; `net` is only handed down as the command sender.
  */
+import { PLAYER_PENGUIN_COLOR } from '@club-agents/protocol';
 import { useEffect, type JSX } from 'react';
 
 import type { Net } from './net/index.js';
 import { StoreProvider, useAppStore, useAppStoreApi } from './state/react.js';
-import { selectPendingPermissions } from './state/selectors.js';
 import type { AppStore } from './state/store.js';
 import { ChatPanel } from './ui/ChatPanel/ChatPanel.js';
 import { ConnectionStatus } from './ui/ConnectionStatus/ConnectionStatus.js';
+import { usePermissionToasts } from './ui/hooks/usePermissionToasts.js';
 import { Inspector } from './ui/Inspector/Inspector.js';
 import { NetProvider } from './ui/NetContext.js';
 import { PermissionBadge, PermissionStack } from './ui/PermissionCard/PermissionStack.js';
@@ -21,31 +22,6 @@ import { WorldApiProvider } from './ui/WorldApiContext.js';
 import { WorldCanvas } from './ui/WorldCanvas.js';
 import './styles/theme.css';
 import './styles/app.css';
-
-/** Toast every new pending permission (click jumps to the agent's chat). */
-function usePermissionToasts(): void {
-  const store = useAppStoreApi();
-  useEffect(() => {
-    let known = new Set<string>(selectPendingPermissions(store.getState()).map((p) => p.id));
-    return store.subscribe(selectPendingPermissions, (pending) => {
-      const next = new Set<string>();
-      for (const permission of pending) {
-        next.add(permission.id);
-        if (known.has(permission.id)) continue;
-        const state = store.getState();
-        const agent = state.hub.world.agents[permission.agentId];
-        const toolCall = state.hub.world.toolCalls[permission.toolCallId];
-        state.ui.pushToast({
-          level: 'warning',
-          title: `${agent?.displayName ?? 'An agent'} asks permission`,
-          ...(toolCall ? { detail: toolCall.title } : {}),
-          agentId: permission.agentId,
-        });
-      }
-      known = next;
-    });
-  }, [store]);
-}
 
 function useGlobalKeys(): void {
   const store = useAppStoreApi();
@@ -88,7 +64,7 @@ function Hud(): JSX.Element {
         <PermissionBadge />
         <button
           type="button"
-          className="btn btn--sm"
+          className="btn btn--sm hud__inspector-btn"
           aria-pressed={panel === 'inspector'}
           onClick={() => {
             store.getState().ui.togglePanel('inspector');
@@ -107,7 +83,7 @@ function Hud(): JSX.Element {
         <WorldCanvas />
         {emptyWorld && panel !== 'spawn' ? (
           <div className="hud__welcome" role="region" aria-label="Welcome">
-            <PenguinAvatar color={0x2a62c7} size={56} />
+            <PenguinAvatar color={PLAYER_PENGUIN_COLOR} size={56} />
             <div className="hud__welcome-text">
               <strong>Your island is empty!</strong>
               <span>Add a penguin to put an agent to work.</span>
