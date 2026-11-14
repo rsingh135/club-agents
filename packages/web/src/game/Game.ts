@@ -210,11 +210,12 @@ class Game implements GameApi {
    * One ticker frame: sub-steps the sim, then syncs views, camera and overlay.
    * `wallMs` is real elapsed time (not Pixi's `deltaMS`, which Pixi caps at
    * 100 ms, so below 10 fps the world would fall behind the agents it shows).
-   * Only a long stall (a background tab) is clamped, to `MAX_FRAME_MS`.
+   * One frame advances the sim at most `MAX_FRAME_MS` (a background tab, or
+   * `fast` on a slow machine), so a slow frame never queues even more work.
    */
   frame(wallMs: number): void {
     if (this.destroyed) return;
-    const deltaMS = Math.min(wallMs, MAX_FRAME_MS) * this.timeScale;
+    const deltaMS = Math.min(wallMs * this.timeScale, MAX_FRAME_MS);
     let dt = deltaMS;
     while (dt > 0) {
       const step = Math.min(dt, SUBSTEP_MS);

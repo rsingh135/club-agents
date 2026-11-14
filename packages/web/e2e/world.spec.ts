@@ -37,7 +37,9 @@ test('spawn: roster entry and a penguin that lands in the plaza', async ({ page 
   await expect
     .poll(async () => (await entityOf(page, agentId))?.zone, { timeout: 15_000 })
     .toBe('plaza');
-  await expect(page.locator('.ca-agent .ca-name', { hasText: 'Spawny' })).toBeVisible();
+  await expect(page.locator(`.ca-agent[data-agent-id="${agentId}"] .ca-name`)).toContainText(
+    'Spawny',
+  );
 
   await prompt(page, agentId, 'ping');
   await expect(page.getByLabel('Transcript')).toContainText('PONG');

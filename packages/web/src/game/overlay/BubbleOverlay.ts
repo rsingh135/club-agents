@@ -167,6 +167,7 @@ export class BubbleOverlay {
       return e;
     };
     const root = el('div', 'ca-agent');
+    root.dataset['agentId'] = id;
     const plate = el('div', 'ca-plate');
     const name = el('span', 'ca-name');
     const nameText = d.createTextNode('');
