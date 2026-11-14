@@ -89,11 +89,20 @@ export const agentStatus = (page: Page, agentId: string): Promise<string | null>
 export const rosterRow = (page: Page, agentId: string): Locator =>
   page.locator(`.roster-row[data-agent-id="${agentId}"]`);
 
-/** Opens the spawn dialog, picks `test-agent`, submits, and returns the new agent id. */
+const agentIds = (page: Page): Promise<string[]> =>
+  page.evaluate(() => Object.keys(window.__clubAgents?.store.getState().hub.world.agents ?? {}));
+
+/** The permission card for one agent (others may be pending too, e.g. on a retry). */
+export const permissionCard = (page: Page, agentId: string): Locator =>
+  page.locator(`[data-permission-id][data-agent-id="${agentId}"]`);
+
+/**
+ * Opens the spawn dialog, picks `test-agent`, submits, and returns the new
+ * agent id. The id is the one that was not in the world before: names repeat
+ * when a spec is retried against the same hub.
+ */
 export async function spawnTestAgent(page: Page, displayName: string): Promise<string> {
-  const before = await page.evaluate(
-    () => Object.keys(window.__clubAgents?.store.getState().hub.world.agents ?? {}).length,
-  );
+  const before = new Set(await agentIds(page));
   await page.getByRole('button', { name: '+ Add penguin' }).click();
   const dialog = page.getByRole('dialog', { name: 'Add a penguin' });
   await expect(dialog).toBeVisible();
@@ -104,17 +113,16 @@ export async function spawnTestAgent(page: Page, displayName: string): Promise<s
   await dialog.getByRole('button', { name: 'Add penguin', exact: true }).click();
   await expect(dialog).toBeHidden();
 
+  let added: string[] = [];
   await expect
-    .poll(() =>
-      page.evaluate(
-        () => Object.keys(window.__clubAgents?.store.getState().hub.world.agents ?? {}).length,
-      ),
-    )
-    .toBe(before + 1);
-  const row = page.locator('.roster-row', { hasText: displayName });
-  await expect(row).toBeVisible();
-  const agentId = await row.getAttribute('data-agent-id');
-  if (agentId === null) throw new Error('roster row has no data-agent-id');
+    .poll(async () => {
+      added = (await agentIds(page)).filter((id) => !before.has(id));
+      return added.length;
+    })
+    .toBe(1);
+  const agentId = added[0];
+  if (agentId === undefined) throw new Error('no new agent');
+  await expect(rosterRow(page, agentId)).toContainText(displayName);
   return agentId;
 }
 

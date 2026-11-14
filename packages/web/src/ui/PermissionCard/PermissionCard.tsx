@@ -187,6 +187,7 @@ export function PermissionCard({
       aria-busy={pending}
       tabIndex={-1}
       data-permission-id={permission.id}
+      data-agent-id={permission.agentId}
     >
       <div className="perm__head">
         <span className="perm__bang" aria-hidden="true">

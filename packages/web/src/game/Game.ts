@@ -40,6 +40,8 @@ const PLAYER_COLOR = 0x2a62c7;
 const PLAYER_POS_HZ = 10;
 const MAX_FRAME_MS = 1000;
 const SUBSTEP_MS = 50;
+/** `fast` (e2e, demos): the sim runs this many times faster than real time. */
+const FAST_TIME_SCALE = 10;
 const GHOST_ALPHA = 0.45;
 
 interface AgentRuntime {
@@ -70,6 +72,8 @@ class Game implements GameApi {
   private lastPlayerSent: { t: number; x: number; y: number } = { t: -Infinity, x: NaN, y: NaN };
   private readonly disposers: Array<() => void> = [];
   private destroyed = false;
+  /** Sim time per unit of real time (`FAST_TIME_SCALE` under `fast`). */
+  timeScale = 1;
 
   constructor(
     private readonly app: Application,
@@ -202,10 +206,16 @@ class Game implements GameApi {
 
   // -------------------------------------------------------------------- tick
 
-  /** One ticker frame: sub-steps the sim, then syncs views, camera and overlay. */
-  frame(deltaMS: number): void {
+  /**
+   * One ticker frame: sub-steps the sim, then syncs views, camera and overlay.
+   * `wallMs` is real elapsed time (not Pixi's `deltaMS`, which Pixi caps at
+   * 100 ms, so below 10 fps the world would fall behind the agents it shows).
+   * Only a long stall (a background tab) is clamped, to `MAX_FRAME_MS`.
+   */
+  frame(wallMs: number): void {
     if (this.destroyed) return;
-    let dt = Math.min(deltaMS, MAX_FRAME_MS);
+    const deltaMS = Math.min(wallMs, MAX_FRAME_MS) * this.timeScale;
+    let dt = deltaMS;
     while (dt > 0) {
       const step = Math.min(dt, SUBSTEP_MS);
       this.simStep(step);
@@ -241,7 +251,7 @@ class Game implements GameApi {
 
   private render(deltaMS: number): void {
     const sim = this.sim;
-    const frameMs = Math.min(deltaMS, MAX_FRAME_MS);
+    const frameMs = deltaMS;
     for (const [id, e] of sim.entities) {
       if (e.removed) {
         this.removeEntity(id);
@@ -259,7 +269,7 @@ class Game implements GameApi {
       }
     }
     this.playerView.sync(sim.player, false, frameMs);
-    this.fx.update(Math.min(deltaMS, MAX_FRAME_MS));
+    this.fx.update(deltaMS);
 
     const focus = this.focusId !== null ? sim.entities.get(this.focusId) : undefined;
     const target = focus ?? sim.player;
@@ -712,14 +722,14 @@ export const createGame: CreateGame = async (host, bridge, opts = {}) => {
     return new Game(app, host, bridge, ISLAND, seed);
   });
 
-  if (opts.fast) app.ticker.speed = 10;
+  if (opts.fast) game.timeScale = FAST_TIME_SCALE;
   if (opts.freeze) {
     app.ticker.stop();
     game.frame(16);
     app.render();
   } else {
     app.ticker.add((ticker) => {
-      game.frame(ticker.deltaMS);
+      game.frame(ticker.elapsedMS);
     });
     game.frame(16);
     app.render();

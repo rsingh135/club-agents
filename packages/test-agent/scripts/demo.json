@@ -32,7 +32,7 @@
           "rawInput": { "path": "src/index.ts" },
           "locations": [{ "path": "src/index.ts" }],
           "content": [{ "type": "text", "text": "export const hello = () => 'hello';\n" }],
-          "delayMs": 600
+          "delayMs": 3000
         },
         {
           "type": "tool",
@@ -56,7 +56,7 @@
             { "type": "text", "text": "Understood, leaving the file untouched." },
             { "type": "end", "stopReason": "end_turn" }
           ],
-          "delayMs": 800
+          "delayMs": 2000
         },
         {
           "type": "tool",
@@ -67,7 +67,7 @@
           "rawInput": { "command": "pnpm test" },
           "content": [{ "type": "text", "text": "✓ 12 tests passed\n" }],
           "rawOutput": { "exitCode": 0 },
-          "delayMs": 1200
+          "delayMs": 3000
         },
         {
           "type": "plan",

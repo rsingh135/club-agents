@@ -16,6 +16,7 @@ import {
   entityOf,
   hubControl,
   openWorld,
+  permissionCard,
   prompt,
   rosterRow,
   spawnTestAgent,
@@ -49,7 +50,7 @@ test('prompt: tool zones, permission toast + card, approve, back to idle', async
   await waitForStatus(page, agentId, 'idle');
   await prompt(page, agentId, 'add a greeting module');
 
-  const card = page.locator('[data-permission-id]');
+  const card = permissionCard(page, agentId);
   const zonesBeforePermission = await zonesVisitedUntil(page, agentId, () => card.isVisible());
   expect([...zonesBeforePermission]).toContain('library');
 
@@ -69,7 +70,7 @@ test('prompt: tool zones, permission toast + card, approve, back to idle', async
 
   await card.getByRole('button', { name: 'Allow', exact: true }).click();
   await expect(card).toBeHidden();
-  await expect(page.locator('.perm-badge')).toHaveCount(0);
+  await expect(rosterRow(page, agentId)).not.toContainText('Needs permission');
 
   const zonesAfter = await zonesVisitedUntil(
     page,
@@ -95,7 +96,7 @@ test('cancel: cancelling while a permission is pending ends the turn as cancelle
   const agentId = await spawnTestAgent(page, 'Cancelly');
   await waitForStatus(page, agentId, 'idle');
   await prompt(page, agentId, 'add a greeting module');
-  const card = page.locator('[data-permission-id]');
+  const card = permissionCard(page, agentId);
   await expect(card).toBeVisible({ timeout: 20_000 });
 
   await page.getByRole('button', { name: 'Cancel turn' }).click();
@@ -139,7 +140,7 @@ test('reload mid-turn: resume without duplicated messages', async ({ page }) => 
   await page.reload();
   await expect(connectionStatus(page)).toHaveAttribute('data-status', 'open', { timeout: 10_000 });
   await rosterRow(page, agentId).locator('.roster-row__main').click();
-  const card = page.locator('[data-permission-id]');
+  const card = permissionCard(page, agentId);
   await expect(card).toBeVisible({ timeout: 20_000 });
   await card.getByRole('button', { name: 'Allow', exact: true }).click();
   await waitForStatus(page, agentId, 'idle');
