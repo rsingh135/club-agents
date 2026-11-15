@@ -180,4 +180,6 @@ instead, so add it there. Code that finds files beside itself (`packages/cli/src
 Publishing authenticates with npm trusted publishing (configure this repository and `release.yml`
 as a trusted publisher of `club-agents` on npmjs.com) or, until that exists, an `NPM_TOKEN`
 repository secret. The job runs in the `npm` environment; add required reviewers there to gate
-publishing.
+publishing. npm only lets you configure a trusted publisher for a package that exists, so the very
+first version can be published by hand: `npm publish --access public` from `packages/club-agents`
+(provenance needs CI, so that one version has none).

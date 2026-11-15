@@ -12,7 +12,7 @@
  * bundled, so a new import cannot silently miss from `dependencies`.
  */
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -23,7 +23,9 @@ const root = join(here, '..', '..');
 const packages = join(root, 'packages');
 const dist = join(here, 'dist');
 
-const pkg = JSON.parse(readFileSync(join(here, 'package.json'), 'utf8'));
+const REPO_BLOB = 'https://github.com/rsingh135/club-agents/blob/main/';
+const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
+const pkg = readJson(join(here, 'package.json'));
 const external = Object.keys(pkg.dependencies);
 
 function step(message) {
@@ -72,6 +74,26 @@ if (bundledThirdParty.size > 0) {
   );
 }
 
+// The bundled workspace code was tested against its own declared versions;
+// the published package must install exactly those.
+const drift = [];
+for (const name of ['protocol', 'hub', 'cli', 'test-agent']) {
+  const workspaceDeps = readJson(join(packages, name, 'package.json')).dependencies ?? {};
+  for (const [dep, range] of Object.entries(workspaceDeps)) {
+    if (dep.startsWith('@club-agents/')) continue;
+    if (pkg.dependencies[dep] !== range) {
+      drift.push(
+        `${dep}: @club-agents/${name} has ${range}, club-agents has ${pkg.dependencies[dep] ?? 'none'}`,
+      );
+    }
+  }
+}
+if (drift.length > 0) {
+  throw new Error(
+    `packages/club-agents/package.json "dependencies" drifted:\n  ${drift.join('\n  ')}`,
+  );
+}
+
 step('building the web app (production)');
 const web = spawnSync(
   'pnpm',
@@ -90,7 +112,12 @@ cpSync(join(packages, 'test-agent', 'scripts'), join(here, 'scripts'), {
   recursive: true,
   filter: (source) => !source.endsWith('.md'),
 });
-cpSync(join(root, 'README.md'), join(here, 'README.md'));
+// npmjs.com renders the README out of context: make repository links absolute.
+const readme = readFileSync(join(root, 'README.md'), 'utf8').replace(
+  /\]\((?!https?:|#|mailto:)([^)\s]+)\)/g,
+  (_, target) => `](${REPO_BLOB}${target})`,
+);
+writeFileSync(join(here, 'README.md'), readme);
 cpSync(join(root, 'LICENSE'), join(here, 'LICENSE'));
 
 step(`done → ${relative(root, dist)}`);

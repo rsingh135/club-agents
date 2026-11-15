@@ -11,7 +11,7 @@
  *   node scripts/smoke-package.mjs
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -72,6 +72,18 @@ try {
   writeFileSync(join(consumer, 'package.json'), '{ "private": true }\n');
   run('npm', ['install', '--no-audit', '--no-fund', join(packDir, tarball)], consumer);
   const installed = join(consumer, 'node_modules', 'club-agents', 'dist');
+
+  // The `club-agents` command npm links: shebang, exec bit, version.
+  const { version } = JSON.parse(
+    readFileSync(join(root, 'packages', 'club-agents', 'package.json'), 'utf8'),
+  );
+  const command = spawnSync(join(consumer, 'node_modules', '.bin', 'club-agents'), ['--version'], {
+    env,
+    encoding: 'utf8',
+  });
+  if (command.status !== 0 || !command.stdout.includes(version)) {
+    throw new Error(`club-agents --version: ${JSON.stringify(command)}`);
+  }
 
   run(process.execPath, [join(root, 'scripts', 'smoke-cli.mjs'), join(installed, 'main.js')], root);
 
