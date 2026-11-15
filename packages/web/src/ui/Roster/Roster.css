@@ -1,0 +1,141 @@
+.roster {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.roster-list {
+  position: relative; /* contain the rows' sr-only status text (see .chat-scroll) */
+  /* Fill the panel: row menus pop over the empty space instead of being clipped. */
+  flex: 1;
+  min-height: 0;
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.roster-row {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+}
+.roster-row:hover {
+  background: var(--panel-2);
+}
+.roster-row.is-selected {
+  border-color: var(--accent-strong);
+  background: var(--panel-2);
+}
+.roster-row__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 8px;
+  padding: 6px 6px 6px 8px;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+}
+.roster-row__avatar {
+  flex: none;
+  align-self: center;
+}
+.roster-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+.roster-empty p {
+  margin: 0;
+}
+.roster-row__lines {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.roster-row__line1,
+.roster-row__line2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.roster-row__name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.roster-row__bang {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  font-size: 11px;
+  font-weight: 800;
+  background: var(--warn);
+  color: #1a1200;
+  border-radius: 1px;
+}
+.roster-row__status {
+  font-size: 12px;
+}
+
+.roster-menu {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  padding: 4px 4px 0 0;
+}
+.roster-menu__popup {
+  position: absolute;
+  top: 28px;
+  right: 4px;
+  z-index: 5;
+  min-width: 140px;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.35);
+}
+.roster-menu__item {
+  padding: 6px 8px;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  border-radius: 2px;
+}
+.roster-menu__item:hover {
+  background: var(--panel-3);
+}
+.roster-menu__item--danger {
+  color: var(--danger);
+}
+.roster-menu__confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+}
+.roster-menu__confirm-actions {
+  display: flex;
+  gap: 4px;
+  justify-content: flex-end;
+}

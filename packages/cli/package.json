@@ -1,0 +1,42 @@
+{
+  "name": "@club-agents/cli",
+  "version": "0.0.0",
+  "private": true,
+  "description": "`club-agents` command: starts the local hub and opens the world in your browser.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.16"
+  },
+  "bin": {
+    "club-agents": "./dist/main.js"
+  },
+  "exports": {
+    ".": {
+      "@club-agents/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint . --max-warnings 0",
+    "lint:fix": "eslint . --fix",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@club-agents/hub": "workspace:*",
+    "@club-agents/web": "workspace:*",
+    "open": "11.0.4",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6"
+  }
+}

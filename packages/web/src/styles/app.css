@@ -1,0 +1,234 @@
+/* HUD shell: a deep-blue game frame holding rounded ice panels around the world window. */
+.hud {
+  display: grid;
+  height: 100dvh;
+  gap: 10px;
+  padding: 0 10px 10px;
+  grid-template-rows: var(--top-h) minmax(0, 1fr);
+  grid-template-columns: 270px minmax(0, 1fr) 400px;
+  grid-template-areas:
+    'top top top'
+    'roster world side';
+  background:
+    radial-gradient(circle at 20% 0%, rgba(255, 255, 255, 0.12), transparent 45%),
+    radial-gradient(circle at 85% 100%, rgba(0, 0, 0, 0.18), transparent 50%), var(--frame);
+  color: var(--text);
+}
+
+.hud__top {
+  grid-area: top;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 4px;
+  color: #ffffff;
+}
+.hud__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: #ffffff;
+  text-shadow:
+    0 2px 0 var(--frame-dark),
+    0 0 1px var(--frame-dark);
+  -webkit-text-stroke: 1px var(--frame-dark);
+  paint-order: stroke fill;
+}
+/* Tiny penguin head: navy cap, white face, orange beak. */
+.hud__brand-mark {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  border: 2px solid var(--frame-dark);
+  border-radius: 50% 50% 46% 46%;
+  background: radial-gradient(ellipse 34% 30% at 50% 66%, #ffffff 92%, transparent 100%), #1b1b3a;
+  box-shadow: 0 2px 0 var(--frame-dark);
+}
+.hud__brand-mark::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 52%;
+  width: 8px;
+  height: 5px;
+  margin-left: -4px;
+  border-radius: 50%;
+  background: #f9a51c;
+}
+.hud__spacer {
+  flex: 1;
+}
+
+.hud__roster,
+.hud__side {
+  min-height: 0;
+  border: 3px solid var(--frame-dark);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(var(--panel), var(--panel-2));
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.8),
+    0 4px 0 rgba(4, 30, 64, 0.45);
+  overflow: hidden;
+}
+
+.hud__roster {
+  grid-area: roster;
+}
+
+.hud__world {
+  grid-area: world;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 3px solid var(--frame-dark);
+  border-radius: var(--radius-lg);
+  background: #2a86d0;
+  box-shadow: 0 4px 0 rgba(4, 30, 64, 0.45);
+}
+
+.hud__side {
+  grid-area: side;
+  display: flex;
+  flex-direction: column;
+}
+
+.hud__overlay-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  pointer-events: none;
+}
+.hud__overlay-bottom > * {
+  pointer-events: auto;
+}
+/* Empty-island prompt: a card floating at the bottom of the world. */
+.hud__welcome {
+  position: absolute;
+  /* Top, so the dock where new penguins arrive by boat stays visible. */
+  top: 16px;
+  left: 50%;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 10px 14px 10px 10px;
+  transform: translateX(-50%);
+  border: 3px solid var(--frame-dark);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(#ffffff, var(--panel));
+  box-shadow: 0 5px 0 rgba(4, 30, 64, 0.45);
+  animation: hud-welcome-bob 2.4s ease-in-out infinite;
+}
+.hud__welcome-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--ink);
+}
+.hud__welcome-text strong {
+  font-size: 17px;
+}
+.hud__welcome-text span {
+  color: var(--text-muted);
+}
+@keyframes hud-welcome-bob {
+  50% {
+    transform: translate(-50%, 3px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hud__welcome {
+    animation: none;
+  }
+}
+@media (max-width: 560px) {
+  .hud__welcome {
+    flex-wrap: wrap;
+    justify-content: center;
+    text-align: center;
+  }
+}
+.hud__overlay-top-right {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  /* Above the spawn dialog backdrop (z 20): a spawn failure toast must stay legible. */
+  z-index: 30;
+  pointer-events: none;
+}
+.hud__overlay-top-right > * {
+  pointer-events: auto;
+}
+
+.perm-badge {
+  position: relative;
+}
+.perm-badge__count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--danger);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+@media (max-width: 1200px) {
+  .hud {
+    grid-template-columns: 230px minmax(0, 1fr) 350px;
+  }
+}
+/* Tablet: world on top, roster and chat side by side below it. */
+@media (max-width: 900px) {
+  .hud {
+    grid-template-columns: 220px minmax(0, 1fr);
+    grid-template-rows: var(--top-h) minmax(0, 1fr) minmax(0, 45%);
+    grid-template-areas:
+      'top top'
+      'world world'
+      'roster side';
+  }
+}
+/* Phone: everything stacked; the header keeps to one line. */
+@media (max-width: 560px) {
+  .hud {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: var(--top-h) minmax(0, 1fr) minmax(0, 24%) minmax(0, 36%);
+    grid-template-areas:
+      'top'
+      'world'
+      'roster'
+      'side';
+  }
+  .hud__brand {
+    font-size: 19px;
+    white-space: nowrap;
+  }
+  .hud__top .conn__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .hud__inspector-btn {
+    display: none;
+  }
+}

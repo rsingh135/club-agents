@@ -1,0 +1,56 @@
+.conn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 26px;
+  padding: 0 12px 0 9px;
+  border-radius: 999px;
+  background: rgba(4, 30, 64, 0.35);
+  color: #ffffff;
+  font-weight: 500;
+}
+.conn__dot {
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid #ffffff;
+  border-radius: 50%;
+  background: #9fb4cc;
+}
+.conn--ok .conn__dot {
+  background: var(--ok);
+}
+.conn--info .conn__dot,
+.conn--warn .conn__dot {
+  animation: conn-blink 1s steps(2, end) infinite;
+}
+.conn--info .conn__dot {
+  background: var(--info);
+}
+.conn--warn .conn__dot {
+  background: var(--warn);
+}
+.conn--danger .conn__dot {
+  background: var(--danger);
+}
+.conn--busy .conn__dot {
+  background: var(--busy);
+}
+.conn__label {
+  white-space: nowrap;
+}
+.conn__detail {
+  max-width: 420px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #cfe5fb;
+}
+.conn__detail::before {
+  content: '— ';
+}
+@keyframes conn-blink {
+  50% {
+    opacity: 0.3;
+  }
+}

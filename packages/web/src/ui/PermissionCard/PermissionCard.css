@@ -1,0 +1,116 @@
+.perm-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: min(560px, 100%);
+}
+.perm-stack__more {
+  font-size: 12px;
+}
+
+.perm {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--warn);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.35);
+}
+.perm:focus-visible {
+  outline-offset: 2px;
+}
+.perm.is-pending {
+  opacity: 0.8;
+}
+.perm__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.perm__bang {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  background: var(--warn);
+  color: #1a1200;
+  font-weight: 800;
+  border-radius: 1px;
+  animation: perm-pulse 1s steps(2, end) infinite;
+}
+@keyframes perm-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+.perm__title {
+  flex: 1;
+  margin: 0;
+  font-size: 13px;
+}
+.perm__keys {
+  font-size: 11px;
+}
+.perm__keys kbd {
+  padding: 0 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 2px;
+  background: var(--panel-2);
+}
+.perm__body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.perm__tool {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.perm__tool-title {
+  font-weight: 600;
+}
+.perm__locations {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.perm__details summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.perm__raw {
+  margin-top: 4px;
+  padding: 6px;
+  max-height: 160px;
+  overflow: auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+.perm__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.perm__dismiss {
+  margin-left: auto;
+}
+.perm__btn--always {
+  opacity: 0.9;
+}
+.perm__confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px dashed var(--border-strong);
+  background: var(--panel-2);
+}

@@ -1,0 +1,358 @@
+{
+  "events": [
+    {
+      "seq": 1,
+      "ts": 1760000000000,
+      "type": "agent.spawned",
+      "agentId": "ag_00000000000000000000000001",
+      "payload": {
+        "kindId": "test-agent",
+        "adapter": "acp",
+        "displayName": "Pingu",
+        "appearance": {
+          "color": 3368601,
+          "seed": 11
+        },
+        "cwd": "/work",
+        "pid": 501
+      }
+    },
+    {
+      "seq": 2,
+      "ts": 1760000000001,
+      "type": "agent.spawned",
+      "agentId": "ag_00000000000000000000000002",
+      "payload": {
+        "kindId": "test-agent",
+        "adapter": "acp",
+        "displayName": "Robo",
+        "appearance": {
+          "color": 16711680,
+          "seed": 12
+        },
+        "cwd": "/other",
+        "pid": 502
+      }
+    },
+    {
+      "seq": 3,
+      "ts": 1760000000010,
+      "type": "agent.ready",
+      "agentId": "ag_00000000000000000000000001",
+      "payload": {
+        "sessionId": "sess-1",
+        "caps": {
+          "prompt": true,
+          "cancel": true,
+          "setMode": false,
+          "loadSession": false,
+          "resume": false
+        }
+      }
+    },
+    {
+      "seq": 4,
+      "ts": 1760000000020,
+      "type": "agent.error",
+      "agentId": "ag_00000000000000000000000002",
+      "payload": {
+        "code": "auth_required",
+        "message": "run `claude login`"
+      }
+    },
+    {
+      "seq": 5,
+      "ts": 1760000000030,
+      "type": "turn.started",
+      "agentId": "ag_00000000000000000000000001",
+      "payload": {
+        "turnId": "tn_00000000000000000000000001"
+      }
+    },
+    {
+      "seq": 6,
+      "ts": 1760000000040,
+      "type": "message.appended",
+      "agentId": "ag_00000000000000000000000001",
+      "payload": {
+        "messageId": "msg_00000000000000000000000001",
+        "turnId": "tn_00000000000000000000000001",
+        "role": "agent",
+        "text": "Running tests"
+      }
+    },
+    {
+      "seq": 7,
+      "ts": 1760000000050,
+      "type": "toolCall.upserted",
+      "agentId": "ag_00000000000000000000000001",
+      "payload": {
+        "toolCallId": "ag_00000000000000000000000001:call_7",
+        "turnId": "tn_00000000000000000000000001",
+        "acpId": "call_7",
+        "title": "pnpm test",
+        "kind": "execute",
+        "status": "in_progress",
+        "locations": [],
+        "content": [
+          {
+            "type": "terminal",
+            "terminalId": "term-1"
+          }
+        ],
+        "truncated": {
+          "rawInput": false,
+          "rawOutput": false
+        }
+      }
+    },
+    {
+      "seq": 8,
+      "ts": 1760000000060,
+      "type": "permission.requested",
+      "agentId": "ag_00000000000000000000000001",
+      "payload": {
+        "permissionId": "pm_00000000000000000000000001",
+        "toolCallId": "ag_00000000000000000000000001:call_7",
+        "turnId": "tn_00000000000000000000000001",
+        "options": [
+          {
+            "optionId": "allow",
+            "name": "Allow",
+            "kind": "allow_once"
+          },
+          {
+            "optionId": "reject",
+            "name": "Reject",
+            "kind": "reject_once"
+          }
+        ]
+      }
+    },
+    {
+      "seq": 9,
+      "ts": 1760000000070,
+      "type": "turn.queued",
+      "agentId": "ag_00000000000000000000000001",
+      "payload": {
+        "turnId": "tn_00000000000000000000000002",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "and then lint"
+          }
+        ]
+      }
+    },
+    {
+      "seq": 10,
+      "ts": 1760000000080,
+      "type": "agent.exited",
+      "agentId": "ag_00000000000000000000000001",
+      "payload": {
+        "exitCode": null,
+        "signal": "SIGSEGV",
+        "intended": false
+      }
+    },
+    {
+      "seq": 11,
+      "ts": 1760000000090,
+      "type": "permission.resolved",
+      "agentId": "ag_00000000000000000000000001",
+      "payload": {
+        "permissionId": "pm_00000000000000000000000001",
+        "decision": {
+          "type": "cancelled",
+          "reason": "agent_exited"
+        }
+      }
+    },
+    {
+      "seq": 12,
+      "ts": 1760000000100,
+      "type": "turn.ended",
+      "agentId": "ag_00000000000000000000000001",
+      "payload": {
+        "turnId": "tn_00000000000000000000000001",
+        "stopReason": "error",
+        "error": "agent_exited"
+      }
+    },
+    {
+      "seq": 13,
+      "ts": 1760000010000,
+      "type": "agent.spawned",
+      "agentId": "ag_00000000000000000000000001",
+      "causationId": "cmd-revive-1",
+      "payload": {
+        "kindId": "test-agent",
+        "adapter": "acp",
+        "displayName": "Pingu",
+        "appearance": {
+          "color": 3368601,
+          "seed": 11
+        },
+        "cwd": "/work",
+        "pid": 777
+      }
+    },
+    {
+      "seq": 14,
+      "ts": 1760000010100,
+      "type": "agent.ready",
+      "agentId": "ag_00000000000000000000000001",
+      "payload": {
+        "sessionId": "sess-2",
+        "caps": {
+          "prompt": true,
+          "cancel": true,
+          "setMode": false,
+          "loadSession": false,
+          "resume": false
+        }
+      }
+    },
+    {
+      "seq": 15,
+      "ts": 1760000010200,
+      "type": "agent.removed",
+      "agentId": "ag_00000000000000000000000002",
+      "causationId": "cmd-remove-2",
+      "payload": {}
+    },
+    {
+      "seq": 16,
+      "ts": 1760000010300,
+      "type": "agent.renamed",
+      "agentId": "ag_00000000000000000000000002",
+      "payload": {
+        "displayName": "Ghost"
+      }
+    }
+  ],
+  "world": {
+    "schemaVersion": 1,
+    "seq": 16,
+    "kinds": {},
+    "agents": {
+      "ag_00000000000000000000000001": {
+        "id": "ag_00000000000000000000000001",
+        "kindId": "test-agent",
+        "adapter": "acp",
+        "displayName": "Pingu",
+        "appearance": {
+          "color": 3368601,
+          "seed": 11
+        },
+        "cwd": "/work",
+        "sessionId": "sess-2",
+        "status": "idle",
+        "statusSince": 1760000010100,
+        "currentTurnId": null,
+        "queuedPrompts": [],
+        "caps": {
+          "prompt": true,
+          "cancel": true,
+          "setMode": false,
+          "loadSession": false,
+          "resume": false
+        },
+        "commands": [],
+        "configOptions": [],
+        "plan": [],
+        "compacting": false,
+        "turnIds": ["tn_00000000000000000000000001", "tn_00000000000000000000000002"],
+        "messageIds": ["msg_00000000000000000000000001"],
+        "toolCallIds": ["ag_00000000000000000000000001:call_7"],
+        "restartCount": 1,
+        "pid": 777
+      }
+    },
+    "turns": {
+      "tn_00000000000000000000000001": {
+        "id": "tn_00000000000000000000000001",
+        "agentId": "ag_00000000000000000000000001",
+        "queuedAt": 1760000000030,
+        "startedAt": 1760000000030,
+        "endedAt": 1760000000080,
+        "stopReason": "error",
+        "error": "agent_exited"
+      },
+      "tn_00000000000000000000000002": {
+        "id": "tn_00000000000000000000000002",
+        "agentId": "ag_00000000000000000000000001",
+        "queuedAt": 1760000000070,
+        "startedAt": null,
+        "endedAt": 1760000000080,
+        "stopReason": "cancelled",
+        "error": "agent_exited"
+      }
+    },
+    "messages": {
+      "msg_00000000000000000000000001": {
+        "id": "msg_00000000000000000000000001",
+        "agentId": "ag_00000000000000000000000001",
+        "turnId": "tn_00000000000000000000000001",
+        "role": "agent",
+        "text": "Running tests",
+        "blocks": [],
+        "complete": true,
+        "completedAt": 1760000000080,
+        "truncated": false
+      }
+    },
+    "toolCalls": {
+      "ag_00000000000000000000000001:call_7": {
+        "turnId": "tn_00000000000000000000000001",
+        "acpId": "call_7",
+        "title": "pnpm test",
+        "kind": "execute",
+        "status": "cancelled",
+        "locations": [],
+        "content": [
+          {
+            "type": "terminal",
+            "terminalId": "term-1"
+          }
+        ],
+        "truncated": {
+          "rawInput": false,
+          "rawOutput": false
+        },
+        "id": "ag_00000000000000000000000001:call_7",
+        "agentId": "ag_00000000000000000000000001",
+        "permissionId": "pm_00000000000000000000000001",
+        "createdAt": 1760000000050,
+        "updatedAt": 1760000000080
+      }
+    },
+    "permissions": {
+      "pm_00000000000000000000000001": {
+        "id": "pm_00000000000000000000000001",
+        "agentId": "ag_00000000000000000000000001",
+        "toolCallId": "ag_00000000000000000000000001:call_7",
+        "turnId": "tn_00000000000000000000000001",
+        "options": [
+          {
+            "optionId": "allow",
+            "name": "Allow",
+            "kind": "allow_once"
+          },
+          {
+            "optionId": "reject",
+            "name": "Reject",
+            "kind": "reject_once"
+          }
+        ],
+        "state": "resolved",
+        "decision": {
+          "type": "cancelled",
+          "reason": "agent_exited"
+        },
+        "requestedAt": 1760000000060,
+        "resolvedAt": 1760000000080
+      }
+    }
+  }
+}

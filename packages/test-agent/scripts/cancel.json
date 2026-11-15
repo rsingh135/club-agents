@@ -1,0 +1,31 @@
+{
+  "turns": [
+    {
+      "match": "permission",
+      "steps": [
+        { "type": "text", "text": "I need to run a command." },
+        {
+          "type": "tool",
+          "id": "exec-ask",
+          "title": "rm -rf build",
+          "kind": "execute",
+          "permission": "ask",
+          "rawInput": { "command": "rm -rf build" }
+        },
+        {
+          "type": "text",
+          "text": "This text must never be sent when the permission is cancelled."
+        },
+        { "type": "end", "stopReason": "end_turn" }
+      ]
+    },
+    {
+      "steps": [
+        { "type": "text", "text": "Working on a long task", "chunkSize": 4, "delayMs": 50 },
+        { "type": "wait", "ms": 60000 },
+        { "type": "text", "text": "This text must never be sent after a cancel." },
+        { "type": "end", "stopReason": "end_turn" }
+      ]
+    }
+  ]
+}
