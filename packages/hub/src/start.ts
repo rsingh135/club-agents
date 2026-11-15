@@ -32,6 +32,8 @@ export interface StartHubOptions {
   /** `':memory:'` for tests; defaults to `<dataDir>/hub.db`. */
   readonly dbPath?: string;
   readonly authTimeoutMs?: number;
+  /** Where the scripted test agent lives when it is not the workspace package. */
+  readonly testAgentBin?: string;
 }
 
 export interface RunningHub {
@@ -61,6 +63,7 @@ export async function startHub(
       registryUrl: config.registryUrl,
       logger,
       ...(options.fetch !== undefined && { fetch: options.fetch }),
+      ...(options.testAgentBin !== undefined && { testAgentBin: options.testAgentBin }),
     });
 
   const sessions = new Set<ClientSession>();

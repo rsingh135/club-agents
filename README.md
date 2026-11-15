@@ -12,16 +12,15 @@ so one adapter works for every agent that speaks it; no per-vendor code.
 
 ## Quickstart
 
-Club Agents is not published to npm yet (`npx club-agents` is the planned one-liner). Today you
-run it from a checkout. Requirements: Node >= 22.16 (22 LTS, 24 LTS or newer), pnpm >= 12.
+Requires Node >= 22.16 (22 LTS, 24 LTS or newer). Run it from your project folder:
 
 ```sh
-pnpm install
-pnpm build                          # protocol, hub, web, test-agent, cli
-node packages/cli/dist/main.js      # = `club-agents start`
+npx club-agents
 ```
 
-`start` boots the hub on `127.0.0.1:4400`, prints `http://127.0.0.1:4400/#t=<token>` and opens it
+or install the `club-agents` command globally with `npm install -g club-agents`.
+
+`start` (the default command) boots the hub on `127.0.0.1:4400`, prints `http://127.0.0.1:4400/#t=<token>` and opens it
 in your browser. The token in the URL fragment is minted per launch; keep the tab, or copy the URL
 from the terminal. Everything (agents, event log, logs) stays on your machine under
 `~/.club-agents`.
@@ -44,8 +43,7 @@ club-agents --version | --help
 ```
 
 Flags beat `CLUB_AGENTS_*` environment variables (`CLUB_AGENTS_PORT`, `CLUB_AGENTS_DATA_DIR`,
-`CLUB_AGENTS_WEB_DIST`, `CLUB_AGENTS_LOG_LEVEL`, ...), which beat defaults. From the repo you can
-also run `pnpm --filter @club-agents/cli start --no-open`.
+`CLUB_AGENTS_WEB_DIST`, `CLUB_AGENTS_LOG_LEVEL`, ...), which beat defaults.
 
 ```
 $ club-agents doctor
@@ -58,15 +56,22 @@ club-agents doctor
   ...
   ok    ACP registry  https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json — 44 agents
   --    Data dir      /Users/me/.club-agents does not exist yet (created 0700 on start)
-  ok    Web app       .../packages/web/dist
+  ok    Web app       .../node_modules/club-agents/dist/web
+```
+
+### From a checkout
+
+```sh
+pnpm install
+pnpm build                          # protocol, hub, web, test-agent, cli
+node packages/cli/dist/main.js      # = `club-agents start`
 ```
 
 ## Status
 
-Pre-release, under active development. Protocol, hub core (event log, WebSocket API, agent
-manager, catalog), web world and the CLI are in place; the ACP adapter that launches real agents is
-being wired in (`agent.spawn` answers `not_supported` until the CLI passes it to the hub). See
-[docs/ROADMAP.md](docs/ROADMAP.md).
+Early (0.x) and under active development: expect rough edges and breaking changes between minor
+versions. Spawning, chatting with, approving and stopping any ACP agent works end to end; see
+[docs/ROADMAP.md](docs/ROADMAP.md) for what is next.
 
 ## How it works
 

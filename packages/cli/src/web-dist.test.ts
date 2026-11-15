@@ -31,8 +31,18 @@ describe('resolveWebDist', () => {
     ).toEqual({ path: null, source: 'none' });
   });
 
+  it('prefers the web app bundled beside the published CLI', () => {
+    expect(
+      resolveWebDist({
+        bundled: () => '/pkg/dist/web',
+        resolve: () => '/node_modules/@club-agents/web/package.json',
+        exists: () => true,
+      }),
+    ).toEqual({ path: '/pkg/dist/web', source: 'bundled' });
+  });
+
   it('resolves the real workspace package', () => {
-    const result = resolveWebDist({ exists: () => true });
+    const result = resolveWebDist({ bundled: () => null, exists: () => true });
     expect(result.source).toBe('package');
     expect(result.path?.endsWith('/packages/web/dist')).toBe(true);
   });

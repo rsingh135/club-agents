@@ -19,8 +19,11 @@ export function resolveTestAgentBin(): string | null {
   }
 }
 
-export function testAgentKind(execPath: string = process.execPath): AgentKind {
-  const bin = resolveTestAgentBin();
+/** `bin` overrides where the agent lives (the published CLI ships it bundled). */
+export function testAgentKind(
+  execPath: string = process.execPath,
+  bin: string | null = resolveTestAgentBin(),
+): AgentKind {
   return {
     id: asKindId(TEST_AGENT_KIND_ID),
     name: 'Test agent',

@@ -22,6 +22,7 @@
     "test:contract": "pnpm --filter @club-agents/hub test:contract",
     "e2e": "pnpm --filter @club-agents/web e2e",
     "smoke": "node scripts/smoke-cli.mjs",
+    "smoke:package": "node scripts/smoke-package.mjs",
     "depcruise": "depcruise --config .dependency-cruiser.cjs packages/*/src",
     "dev": "pnpm -r --parallel dev"
   },
