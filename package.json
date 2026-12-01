@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "description": "A Club Penguin-style 2D world where every penguin is an AI coding agent (ACP).",
+  "description": "Club Agents: a 2D penguin island where every penguin is an AI coding agent (ACP).",
   "license": "MIT",
   "author": "Ranveer Singh",
   "packageManager": "pnpm@12.4.2",

@@ -1,5 +1,5 @@
 /**
- * Flood control in front of the event log (docs/PLAN.md "Flood control").
+ * Flood control in front of the event log (docs/DESIGN.md "Flood control").
  *
  * - `message.appended` chunks are buffered per (agent, messageId, role) and
  *   flushed after {@link COALESCE_FLUSH_MS}, once a buffer holds

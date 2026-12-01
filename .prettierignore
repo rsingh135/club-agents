@@ -6,4 +6,4 @@ test-results
 pnpm-lock.yaml
 *.tsbuildinfo
 # Copied verbatim from the approved plan; do not reformat.
-docs/PLAN.md
+docs/DESIGN.md

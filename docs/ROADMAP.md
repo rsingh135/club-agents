@@ -34,3 +34,6 @@ docs.
   locally running agents connect to a remote hub (tracked in GitHub issue "Multi-human shared
   world").
 - Hosted mode.
+- Windows: verify agent spawning and the CLI, then add `windows-latest` to the CI matrix.
+- Several penguins awaiting permission at once stand on the same spot next to the player and their
+  nameplates overlap; give each its own slot.

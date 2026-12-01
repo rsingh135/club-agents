@@ -3,6 +3,8 @@ import { defineConfig, mergeConfig } from 'vite';
 
 import { workspaceSourceResolution } from '../../vite.shared.js';
 
+import { thirdPartyLicenses } from './thirdPartyLicenses.js';
+
 /** Origin the hub listens on during development (`pnpm dev`). */
 export const HUB_DEV_ORIGIN = 'http://127.0.0.1:4400';
 const HUB_HEADERS = { origin: HUB_DEV_ORIGIN };
@@ -10,7 +12,7 @@ const HUB_HEADERS = { origin: HUB_DEV_ORIGIN };
 export default mergeConfig(
   workspaceSourceResolution,
   defineConfig({
-    plugins: [react()],
+    plugins: [react(), thirdPartyLicenses()],
     server: {
       host: '127.0.0.1',
       proxy: {

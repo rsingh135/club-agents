@@ -36,7 +36,7 @@ export function testAgentKind(
 }
 
 /**
- * Pinned versions of the fallback npx kinds (docs/PLAN.md: `npx -y <pkg>@<ver>`).
+ * Pinned versions of the fallback npx kinds (docs/DESIGN.md: `npx -y <pkg>@<ver>`).
  * Never unpinned: after the one-time confirmation an unpinned spec would run
  * whatever npm serves as `latest` without asking again.
  */

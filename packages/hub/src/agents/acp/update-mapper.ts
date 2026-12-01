@@ -1,5 +1,5 @@
 /**
- * ACP `session/update` → hub domain events (docs/PLAN.md "ACP session/update
+ * ACP `session/update` → hub domain events (docs/DESIGN.md "ACP session/update
  * → domain events"). This is the only place ACP payload shapes are known; the
  * rest of the hub sees `AgentEventInput`s.
  *

@@ -1,6 +1,6 @@
 # Architecture
 
-What is built, package by package. [PLAN.md](PLAN.md) is the approved design and stays the
+What is built, package by package. [DESIGN.md](DESIGN.md) is the original design and stays the
 reference for anything not implemented yet; the ADRs in [adr/](adr) record the decisions.
 
 ## Overview
@@ -104,7 +104,7 @@ Penguin positions are **not** in `World`; the web derives them from status + see
 - **ACP adapter** (`agents/acp/`, in progress): `client-fs.ts` (sandboxed `fs/read_text_file` /
   `fs/write_text_file`, realpath-checked against the session cwd, 10 MB cap) and `permissions.ts`
   (pending permission map, `settleAll(reason)`) are in; adapter, handle, process supervision and
-  the `session/update` → domain event mapper follow PLAN.md "ACP adapter behaviour".
+  the `session/update` → domain event mapper follow DESIGN.md "ACP adapter behaviour".
 - **Persistence** (`persistence/`): `HubDatabase` over `node:sqlite` (WAL, `0600`), tables
   `meta`, `events`, `snapshots`, `commands`, `agent_runtime`; forward-only `migrations.ts`.
 - **Server** (`server/`): `http.ts` serves the built SPA with a strict CSP, `/healthz` and

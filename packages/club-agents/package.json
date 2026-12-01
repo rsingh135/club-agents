@@ -1,7 +1,7 @@
 {
   "name": "club-agents",
   "version": "0.1.0",
-  "description": "A Club Penguin-style world for watching, chatting with and approving your AI coding agents (ACP).",
+  "description": "Club Agents: a 2D penguin island for watching, chatting with and approving your AI coding agents (ACP).",
   "keywords": [
     "acp",
     "agent-client-protocol",
