@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HubPort } from '../core/hub.js';
 import { silentLogger } from '../log.js';
 import { ClientSession, tokenMatches } from './session.js';
-import { CLOSE_UNAUTHORIZED, type SocketTransport } from './ws.js';
+import { CLOSE_HELLO_TIMEOUT, CLOSE_UNAUTHORIZED, type SocketTransport } from './ws.js';
 
 // ---------------------------------------------------------------------------
 // Unit: ClientSession against a fake transport / hub port
@@ -92,8 +92,9 @@ describe('ClientSession (unit)', () => {
     vi.advanceTimersByTime(4999);
     expect(t.closed).toBeNull();
     vi.advanceTimersByTime(1);
-    expect(t.closed).toEqual({ code: CLOSE_UNAUTHORIZED, reason: 'unauthorized' });
-    expect(t.frames[0]).toMatchObject({ type: 'err', code: 'unauthorized' });
+    // A timeout is not a refusal: no `unauthorized`, which would stop the client retrying.
+    expect(t.closed).toEqual({ code: CLOSE_HELLO_TIMEOUT, reason: 'hello timeout' });
+    expect(t.frames).toEqual([]);
   });
 
   it('rejects a wrong token and non-hello first frames', () => {

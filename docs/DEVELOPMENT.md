@@ -91,6 +91,10 @@ Specs and the browser console reach the app through `window.__clubAgents` (`{ st
 
 Specs open the app with `?fast=1`, which runs the world at 10x real time so penguins reach zones
 quickly; the sim clock follows real elapsed time, so a slow CI runner does not slow the world down.
+Headless Chromium has no GPU and rasterises WebGL on the CPU (SwiftShader). On such renderers the
+world turns MSAA off and bakes the island background into one texture
+(`game/softwareRenderer.ts`), which is what keeps the frame rate, and so every Playwright action,
+fast enough on CI.
 Specs share one hub and Playwright retries re-run them against it, so earlier agents are still
 there: find things by agent id (`rosterRow`, `permissionCard`, `entityOf`), never by display name
 or a page-wide selector.

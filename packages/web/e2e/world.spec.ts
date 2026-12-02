@@ -169,6 +169,33 @@ test('reload mid-turn: resume without duplicated messages', async ({ page }) => 
   for (const text of counts.texts) expect(text).not.toMatch(/(.{12,})\1/);
 });
 
+test('slow page: missing the hello window reconnects instead of ending unauthorized', async ({
+  page,
+}) => {
+  // The main thread stalls past the hub's 5 s authentication window right
+  // after the first socket is created (a busy machine, a software renderer).
+  await page.addInitScript(() => {
+    const Native = window.WebSocket;
+    let stalled = false;
+    window.WebSocket = new Proxy(Native, {
+      construct(target, args: ConstructorParameters<typeof WebSocket>) {
+        const socket = new target(...args);
+        if (!stalled) {
+          stalled = true;
+          setTimeout(() => {
+            const end = Date.now() + 6000;
+            while (Date.now() < end);
+          }, 0);
+        }
+        return socket;
+      },
+    });
+  });
+  const token = await hubControl.token();
+  await page.goto(`/?fast=1#t=${token}`);
+  await expect(connectionStatus(page)).toHaveAttribute('data-status', 'open', { timeout: 30_000 });
+});
+
 test('hub killed: reconnect banner, then a fresh token reconnects', async ({ page }) => {
   await openWorld(page);
   const agentId = await spawnTestAgent(page, 'Sticky');

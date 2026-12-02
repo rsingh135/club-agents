@@ -33,6 +33,7 @@ import { createRng, hashSeed, hashString, type Rng } from './sim/rng.js';
 import { Scheduler, type SchedulerDecision } from './sim/Scheduler.js';
 import type { EmoteKind } from './sim/semantics.js';
 import { createEntity, type Entity, PLAYER_ID, type SimState } from './sim/SimState.js';
+import { usesSoftwareRenderer } from './softwareRenderer.js';
 
 const BOAT_SPEED = 160;
 /** Same Blue as `PLAYER_PENGUIN_COLOR` (protocol), which agents never default to. */
@@ -43,6 +44,12 @@ const SUBSTEP_MS = 50;
 /** `fast` (e2e, demos): the sim runs this many times faster than real time. */
 const FAST_TIME_SCALE = 10;
 const GHOST_ALPHA = 0.45;
+/**
+ * Texels per world pixel of the baked island: sharp up to the closest zoom, and
+ * supersampled below it, which smooths edges without a multisampled bake (that
+ * stalls page start-up for seconds on a CPU rasteriser).
+ */
+const BAKED_BACKGROUND_RESOLUTION = 2;
 
 interface AgentRuntime {
   view: PenguinView;
@@ -81,12 +88,21 @@ class Game implements GameApi {
     private readonly bridge: GameBridge,
     private readonly map: MapData,
     seed: number,
+    /** WebGL runs on the CPU here: trade some crispness for frame rate. */
+    softwareRenderer = false,
   ) {
     this.rng = createRng(seed);
     this.nav = createNavMesh(map);
     this.scheduler = new Scheduler(map, { seed, snap: (p) => this.nav.nearestWalkable(p) });
     this.layers = createLayers(app.stage);
-    this.layers.background.addChild(createBackground(map, createRng(hashSeed(seed, 7))));
+    const background = createBackground(map, createRng(hashSeed(seed, 7)));
+    // A CPU rasteriser repaints every layered fill of the island each frame;
+    // one baked texture costs it a single pass. A GPU keeps the live vectors,
+    // which stay crisp at every zoom.
+    if (softwareRenderer) {
+      background.cacheAsTexture({ resolution: BAKED_BACKGROUND_RESOLUTION, antialias: false });
+    }
+    this.layers.background.addChild(background);
     this.layers.labels.addChild(createZoneSigns(map));
     createPropViews(map, this.layers);
     this.fx = new FxLayer(this.layers.fx, createRng(hashSeed(seed, 11)));
@@ -697,6 +713,7 @@ export const createGame: CreateGame = async (host, bridge, opts = {}) => {
   if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
   host.style.overflow = 'hidden';
 
+  const softwareRenderer = usesSoftwareRenderer();
   const app = new Application();
   await app.init({
     width: Math.max(1, host.clientWidth || 800),
@@ -704,7 +721,8 @@ export const createGame: CreateGame = async (host, bridge, opts = {}) => {
     resolution: Math.min(window.devicePixelRatio || 1, 2),
     autoDensity: true,
     roundPixels: true,
-    antialias: true,
+    // MSAA about halves the frame rate when WebGL runs on the CPU.
+    antialias: !softwareRenderer,
     backgroundColor: PALETTE.water,
     preference: 'webgl',
   });
@@ -720,7 +738,7 @@ export const createGame: CreateGame = async (host, bridge, opts = {}) => {
 
     await loadWorldFont();
     throwIfCancelled(opts.signal);
-    return new Game(app, host, bridge, ISLAND, seed);
+    return new Game(app, host, bridge, ISLAND, seed, softwareRenderer);
   });
 
   if (opts.fast) game.timeScale = FAST_TIME_SCALE;
