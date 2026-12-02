@@ -207,7 +207,8 @@ const paintPier = (g: Graphics, pier: readonly Point[]): void => {
 
 /**
  * The island ground: ocean, icy cliffs, snow, paths, plaza paving, pond, pier.
- * Kept as live vector Graphics (not baked) so it stays crisp at every zoom.
+ * Live vector Graphics, so it stays crisp at every zoom; `Game` bakes it to a
+ * texture only where WebGL runs on the CPU.
  */
 export const createBackground = (map: MapData, rng: Rng): Container => {
   const root = new Container({ label: 'background-root' });
