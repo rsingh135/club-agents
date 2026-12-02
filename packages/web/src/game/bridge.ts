@@ -3,7 +3,7 @@
  * `Game`. Shared contract: the web-game agent implements `createGame` against
  * it, the web-state/ui agents implement a `GameBridge` on top of the store.
  *
- * Rules (see docs/PLAN.md "Three kinds of state"):
+ * Rules (see docs/DESIGN.md "Three kinds of state"):
  *  - Facts flow store -> game through coarse, shallow-equal selectors; message
  *    text never flows into the game except via the throttled `getBubbleText`.
  *  - Game -> store only through `select`, `openChat`, `setPlayerPos`.

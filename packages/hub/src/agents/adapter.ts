@@ -1,5 +1,5 @@
 /**
- * The `AgentAdapter` contract (docs/PLAN.md "AgentAdapter contract").
+ * The `AgentAdapter` contract (docs/DESIGN.md "AgentAdapter contract").
  *
  * An adapter turns one integration (ACP subprocess today, Claude Code hooks
  * observer later) into `AgentHandle`s. Adapters emit *un-sequenced* domain

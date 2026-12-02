@@ -14,7 +14,7 @@ export const META_SCHEMA_VERSION = 'schemaVersion';
 export const META_HUB_ID = 'hubId';
 
 export const MIGRATIONS: readonly string[] = [
-  // v1: initial schema (docs/PLAN.md "Persistence"). `causation_id` holds the
+  // v1: initial schema (docs/DESIGN.md "Persistence"). `causation_id` holds the
   // event envelope's optional causationId so the payload column stays the
   // bare domain payload.
   `

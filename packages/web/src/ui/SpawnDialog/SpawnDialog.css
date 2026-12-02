@@ -156,6 +156,8 @@
   padding: 2px 2px 4px;
 }
 .spawn__kind {
+  /* Anchors the visually hidden radio so focusing it scrolls this card into view. */
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 2px;

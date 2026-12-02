@@ -1,5 +1,5 @@
 /**
- * `AcpAdapter`: the one adapter for every ACP agent (docs/PLAN.md "ACP
+ * `AcpAdapter`: the one adapter for every ACP agent (docs/DESIGN.md "ACP
  * adapter behaviour").
  *
  * spawn: launch the kind's command → `initialize` (advertising

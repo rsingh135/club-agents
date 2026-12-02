@@ -119,7 +119,7 @@ const workIntent = (zone: ZoneId, anim: AnimName, emote: EmoteKind): Intent => (
 
 /**
  * Pure mapping from agent facts + recent activity to what the penguin should
- * do (docs/PLAN.md "World semantics" table).
+ * do (docs/DESIGN.md "World semantics" table).
  */
 export const deriveIntent = (facts: AgentFacts, recent: RecentActivity, now: number): Intent => {
   switch (facts.status) {

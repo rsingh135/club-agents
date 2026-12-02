@@ -154,7 +154,7 @@ Zones are data plus one pure mapping; the renderer and nav grid pick them up aut
    animation needs a name in `game/sim/anims.ts` and a pose in `PenguinView.pose`
    (`game/scene/PenguinView.ts`).
 4. **Tests.** Extend `semantics.test.ts` (facts → intent) and, if the hysteresis matters,
-   `Scheduler.test.ts` (fake clock). Update the zone table in `docs/PLAN.md` only if the product
+   `Scheduler.test.ts` (fake clock). Update the zone table in `docs/DESIGN.md` only if the product
    behaviour changed.
 
 ## The npm package

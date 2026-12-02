@@ -2,7 +2,7 @@
  * Hub configuration: zod-validated, built from (in order of precedence) CLI
  * flags, `CLUB_AGENTS_*` environment variables and defaults.
  *
- * The bind host is fixed to `127.0.0.1` (docs/PLAN.md "Security"); it is part
+ * The bind host is fixed to `127.0.0.1` (docs/DESIGN.md "Security"); it is part
  * of the schema only so every consumer reads it from one place.
  */
 import { homedir } from 'node:os';

@@ -1,12 +1,12 @@
-# club-agents — Club Penguin-style world for your AI agents
+# Design
 
-## Context
+The design club-agents was built from: domain model, wire protocol, hub and web internals, world
+semantics and testing strategy. [ARCHITECTURE.md](ARCHITECTURE.md) describes what is built today;
+where the two differ, the code and ARCHITECTURE.md win.
 
-Goal: a 2D virtual world (Club Penguin feel) where each penguin is an AI coding agent. Human has an avatar, can **watch** agents work, **chat** with them, **approve permission prompts**, and **spawn/stop** them. Must work with *any* agent (Claude Code, Codex, Grok Build, Gemini CLI, Muse Code...). Single human for v1; multi-human shared world is a tracked future issue.
+Goal: a 2D penguin island (inspired by Club Penguin) where each penguin is an AI coding agent. The human has an avatar, can **watch** agents work, **chat** with them, **approve permission prompts**, and **spawn/stop** them. Must work with *any* ACP agent (Claude Code, Codex, Grok Build, Gemini CLI...). Single human for v1; a multi-human shared world is on the [roadmap](ROADMAP.md).
 
-Repo is empty (one initial commit). Branch `rsingh135/merfolk`. Name chosen: **club-agents** (npm `club-agents` and scope `@club-agents/*` both free; GitHub `rsingh135/club-agents` free, `gh` logged in).
-
-## Key architecture decisions (verified 2026-11-03)
+## Key architecture decisions
 
 ### 1. Agent integration = Agent Client Protocol (ACP)
 - ACP (agentclientprotocol.com, by Zed + JetBrains) is the de-facto editor↔agent standard. JSON-RPC 2.0 over stdio; client spawns agent subprocess.
@@ -16,7 +16,7 @@ Repo is empty (one initial commit). Branch `rsingh135/merfolk`. Name chosen: **c
 - Consequence: **one adapter covers every agent**. No per-vendor integration code in v1.
 
 ### 2. Deployment = local hub daemon + browser tab
-- Agents run on the user's machine, so something local must spawn them. Hub = Node 26 daemon, binds 127.0.0.1, serves the SPA, exposes WebSocket. Start with `npx club-agents` → opens browser. No desktop install.
+- Agents run on the user's machine, so something local must spawn them. Hub = Node daemon, binds 127.0.0.1, serves the SPA, exposes WebSocket. Start with `npx club-agents` → opens browser. No desktop install.
 - Hosted/multi-user later reuses the same hub↔browser protocol (hub moves to a server, agents connect via a tunnel/relay). Not v1.
 
 ### 3. Hub↔browser = event-sourced WebSocket protocol
@@ -139,7 +139,7 @@ World is a per-frame simulation fed by a store; nothing in the scene is declarat
 Events batched once per animation frame → one `set()` per frame even at 300 events/s. Reducer must be structurally sharing (unit test: untouched agents keep identity). Game subscribes to `selectAgentFacts` (id, kind, name, status, activeToolKind, hasPlan, usagePct, pendingPermissionId) with shallow equality; message text never flows into the game. Bubble text via throttled selector (≤ every 300ms).
 
 ### World semantics (`game/sim/semantics.ts` + `Scheduler.ts`, pure, fake-clock tested)
-One scrolling island map (~2400×1400) with zones, not door-separated rooms: monitoring many agents needs everything visible. Side-view 2D with painted background + walkable polygons (Club Penguin convention; isometric costs more art for nothing).
+One scrolling island map (~2400×1400) with zones, not door-separated rooms: monitoring many agents needs everything visible. Side-view 2D with painted background + walkable polygons (isometric costs more art for nothing).
 
 | Agent signal | Zone / behaviour | Cue |
 |---|---|---|
@@ -166,9 +166,6 @@ Anti-noise: zone changes need dominant tool kind over last 4s AND ≥3s dwell (p
 - Input: tap ground → walk player; tap penguin → select; double-tap → chat; `E`/Enter → interact; WASD moves player; wheel zooms.
 - React bridge: `WorldCanvas.tsx` only; `Game.create(host, store)` async with `cancelled` guard + idempotent `destroy()`. Game → store only `ui.select`, `ui.setPlayerPos` (10Hz).
 
-### Art (v1: hand-made pixel sprites; since replaced by the vector rig, see top)
-`SkinProvider` interface: `getSheet(kindId, seed) → Spritesheet` validated against `ANIMS`. Primary: `SheetSkinProvider` loading Aseprite/TexturePacker JSON via Pixi `Assets` bundle `skins` (one base penguin sheet, per-agent body color via tint or palette variants, kind badge separate). Fallback: `ProceduralSkinProvider` (canvas-drawn) for kinds without a sheet so nothing breaks. Background/props start as flat SVG island → texture; zone/walkable polygons live in data, so art swaps never break navigation. Author sprites at 32×40, 4 walk frames. All original; no Disney assets.
-
 ### HUD (React DOM, CSS grid over canvas)
 `ChatPanel` (turns, messages grouped by messageId streaming, thoughts collapsed, `ToolCallCard` with diff/terminal/text content + locations, prompt box Enter/Shift+Enter, cancel button; windowed after 300 items) · `PermissionCard` (`role="alertdialog"`, one button per ACP option, always-variants get confirm, Y/N keys, global pending count) · `SpawnDialog` (kind picker from `world.kinds` with installed badge + confirmInstall, cwd input + recent list, optional first prompt, themed name suggestion) · `Roster` (accessible twin of the world: status dot, kind badge, tool icon, usage bar, revive/stop menu) · `Inspector` (raw HubEvents ring 500 when open, plan entries, usage, agent logs, sim debug) · `ConnectionStatus` · `Toasts`. `useCommands()` records `pendingCommands` for spinners/tests.
 
@@ -187,32 +184,9 @@ Rules (`eslint-plugin-boundaries`): `protocol ← state ← net|game|ui`; `game`
 ### Budget / a11y
 60fps with 20 agents (<6ms frame, <30 draw calls); 300 events/s no drops; zero React commits per frame while streaming with chat closed; heap <200MB/hour. Canvas `aria-hidden`; Roster + panels give full keyboard access; permission cards `aria-live="assertive"`, never auto-focus allow-always; `prefers-reduced-motion` disables easing/wander/particles.
 
-## Docs
-`docs/ARCHITECTURE.md` (diagram + the above condensed), `docs/adr/0001-acp-as-agent-protocol.md`, `0002-local-hub-plus-browser.md`, `0003-event-sourced-ws-protocol.md`, `0004-pixi-imperative-no-pixi-react.md`, `docs/ROADMAP.md`. README with `npx club-agents` quickstart.
-
-## GitHub
-During M0: `gh repo create rsingh135/club-agents --private --source . --push` (confirm with user before push), then open issue "Multi-human shared world" (server-authoritative world, presence, auth, hosted hub, relay for local agents) labelled `roadmap`. CI: `pnpm lint && pnpm typecheck && pnpm test && pnpm e2e` on PR.
-
-## Milestones
-
-- **M0 Scaffold**: monorepo, tooling, CI, `protocol` schemas + reducer + tests, ADRs. GitHub repo created, multi-human issue opened.
-- **M1 Hub + fake agent**: ACP adapter, session manager, SQLite log, WS API, `test-agent`; integration test spawns test-agent, runs a turn with a tool call + permission round-trip. Then verified against real `claude-agent-acp`.
-- **M2 World (watch)**: `state/` + `net/` against hub; Pixi `Game` with flat island, A*, click-to-walk player, camera, y-sort; hand-made pixel penguin sheet via `SheetSkinProvider`; semantics/Scheduler zones + emotes + DOM bubbles; Roster. Playwright e2e vs test-agent.
-- **M3 Interact**: chat panel w/ streaming transcript, permission cards, spawn/stop flows.
-- **M4 Harden**: reconnect/resume, persistence across restart (`session/load`), error states, perf, a11y, docs.
-- **Later**: Claude hooks observer adapter, Codex/Grok contract tests, multi-human (issue), hosted mode.
-
 ## Testing strategy
 - **protocol**: `fast-check` properties: snapshot/replay equivalence (`fold(events) == fold(snapshotAt(k), events[k..])` ∀k), invariants hold after every step, reducer total (never throws on any union member), bounds respected, status transition table encoded as data and asserted; golden fixture logs → world JSON; schema round-trips; identity preservation for untouched agents.
 - **hub unit**: `update-mapper` table-driven per `sessionUpdate` variant incl. partial patches, unknown variant, oversize truncation; `coalescer` with fake timers (flush ordering vs non-chunk events); `AcpHandle` against in-memory ACP agent on crossed PassThrough streams (happy turn, permission allow, cancel mid-turn → pending permission gets `cancelled` + `stopReason:'cancelled'`, updates after cancel, exit mid-turn, `session/load` replay dropped); `client-fs` sandbox escapes (symlink, `..`, outside root); `event-store`/`snapshots` on `:memory:` (seq density, idempotency, retention).
 - **hub integration**: boot hub in-process, temp dataDir, catalog = test-agent only, real `ws` client. Scenarios: spawn→prompt→tool_call→permission→approve→end_turn; cancel; crash→crashed→revive; hub restart with loadSession script → idle with no duplicate messages; reconnect with `afterSeq` yields delta, stale yields snapshot; two clients identical streams.
 - **contract (opt-in)**: `CLUB_AGENTS_CONTRACT=claude-code pnpm test:contract` against real `claude-agent-acp` (then codex-acp): capabilities parse, `session/new`, "reply PONG" → `agent_message_chunk` + `end_turn`, file-create prompt in temp cwd → `tool_call kind:'edit'` + `request_permission` (reject). Snapshots advertised caps per kind so drift shows in PRs.
 - **web**: unit (Scheduler hysteresis/dwell/slots with fake clock, A* + string pulling, HubSocket gap→resnapshot, CommandClient ack/timeout); component tests (ChatPanel grouping, PermissionCard disable-while-pending, SpawnDialog validation); Playwright e2e vs hub+test-agent (roster entry + penguin via `window.__game.debug` in dev, permission toast/card, resolve, stop → boat → removed; `?fast=1` ticker ×10); optional visual regression with `?freeze=1&seed=42`.
-
-## Verification (end-to-end, as the user would)
-1. `pnpm install && pnpm build && pnpm test` green; `pnpm lint`, `pnpm typecheck`, `pnpm depcruise` clean.
-2. `pnpm dev` (hub + vite) → browser opens `http://127.0.0.1:<port>/#t=…`. Spawn `test-agent` penguin: boat arrives, walks to Plaza. Prompt it: walks to Library/Workshop per scripted tools, bubble shows text, permission request → penguin waves at player, card appears, approve → continues, `end_turn` → Plaza. Stop → boat leaves.
-3. Spawn real **Claude Code** (`claude-agent-acp`, existing login) in a scratch repo cwd; prompt "create hello.txt containing hi" → see `edit` tool call in Workshop, permission card, approve, verify file exists. Cancel mid-turn works. Kill hub, restart → agent resumes via `session/load` or shows Revive.
-4. Reload tab mid-stream → delta resume, no duplicates. Close hub → ConnectionStatus shows reconnecting, pending commands fail with toast.
-5. Security spot-check: `curl -H 'Host: evil.com' http://127.0.0.1:<port>/` → 403; WebSocket without token closed within 5s; wrong Origin → 403.
-6. Pick at UI per CLAUDE.md standard (pixel crispness at each zoom, bubble drift, focus rings, reduced-motion) via Chrome tools; fix or file follow-ups.

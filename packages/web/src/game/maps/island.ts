@@ -3,7 +3,7 @@ import { ellipsePolygon, type Point, rectToPolygon } from '../sim/geometry.js';
 import type { MapData, PropDef, Zone, ZoneId } from './types.js';
 
 /**
- * The one scrolling island (see docs/PLAN.md "World semantics"). All navigation
+ * The one scrolling island (see docs/DESIGN.md "World semantics"). All navigation
  * data lives here, so art swaps never break pathfinding.
  *
  * Layout (2400x1400, y down):

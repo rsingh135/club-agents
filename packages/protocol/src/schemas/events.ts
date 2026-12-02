@@ -2,7 +2,7 @@
  * `HubEvent`: the append-only log entry. `type` discriminates; agent-scoped
  * events carry `agentId` in the envelope (never in the payload).
  *
- * The taxonomy is fixed by docs/PLAN.md "Wire protocol"; the README of this
+ * The taxonomy is fixed by docs/DESIGN.md "Wire protocol"; the README of this
  * package has the table with each payload and its reducer effect.
  */
 import { z } from 'zod';

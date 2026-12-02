@@ -1,6 +1,8 @@
 # Club Agents
 
-A Club Penguin-style 2D world where every penguin is an AI coding agent.
+A 2D penguin island where every penguin is an AI coding agent. Inspired by Club Penguin.
+
+![The Club Agents island: four penguins in the plaza, one asking permission to edit a file, with its chat transcript on the right](docs/assets/screenshot.png)
 
 You get an avatar. Each agent you spawn (Claude Code, Codex, Gemini CLI, Grok Build, Goose, ...)
 is a penguin on the island. Watch them walk to the Library when they read, to the Workshop when
@@ -12,7 +14,8 @@ so one adapter works for every agent that speaks it; no per-vendor code.
 
 ## Quickstart
 
-Requires Node >= 22.16 (22 LTS, 24 LTS or newer). Run it from your project folder:
+Requires Node >= 22.16 (22 LTS, 24 LTS or newer) on macOS or Linux; Windows is untested. Run it
+from your project folder:
 
 ```sh
 npx club-agents
