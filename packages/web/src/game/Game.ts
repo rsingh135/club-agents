@@ -44,7 +44,11 @@ const SUBSTEP_MS = 50;
 /** `fast` (e2e, demos): the sim runs this many times faster than real time. */
 const FAST_TIME_SCALE = 10;
 const GHOST_ALPHA = 0.45;
-/** Texels per world pixel of the baked island: sharp up to the closest zoom. */
+/**
+ * Texels per world pixel of the baked island: sharp up to the closest zoom, and
+ * supersampled below it, which smooths edges without a multisampled bake (that
+ * stalls page start-up for seconds on a CPU rasteriser).
+ */
 const BAKED_BACKGROUND_RESOLUTION = 2;
 
 interface AgentRuntime {
@@ -96,7 +100,7 @@ class Game implements GameApi {
     // one baked texture costs it a single pass. A GPU keeps the live vectors,
     // which stay crisp at every zoom.
     if (softwareRenderer) {
-      background.cacheAsTexture({ resolution: BAKED_BACKGROUND_RESOLUTION, antialias: true });
+      background.cacheAsTexture({ resolution: BAKED_BACKGROUND_RESOLUTION, antialias: false });
     }
     this.layers.background.addChild(background);
     this.layers.labels.addChild(createZoneSigns(map));

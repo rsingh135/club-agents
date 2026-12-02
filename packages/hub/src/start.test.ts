@@ -15,7 +15,7 @@ import { WebSocket } from 'ws';
 import { InMemoryAdapter } from './agents/testing.js';
 import { resolveConfig } from './config.js';
 import { silentLogger } from './log.js';
-import { CLOSE_UNAUTHORIZED } from './server/ws.js';
+import { CLOSE_HELLO_TIMEOUT, CLOSE_UNAUTHORIZED } from './server/ws.js';
 import { startHub, type RunningHub } from './start.js';
 
 const hello = (token: string, afterSeq: number | null): string =>
@@ -189,7 +189,7 @@ describe('hub over real HTTP + WebSocket', () => {
   it('closes a socket that never says hello within the auth window', async () => {
     const client = await connect(base());
     const closed = await client.closed;
-    expect(closed.code).toBe(CLOSE_UNAUTHORIZED);
+    expect(closed.code).toBe(CLOSE_HELLO_TIMEOUT);
   });
 
   it('full handshake: snapshot, commands, live events; a second client resumes with afterSeq', async () => {

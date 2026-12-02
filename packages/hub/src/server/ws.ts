@@ -19,6 +19,8 @@ export const CLOSE_GOING_AWAY = 1001;
 /** Application close codes (4000-4999). */
 export const CLOSE_UNAUTHORIZED = 4401;
 export const CLOSE_BAD_FRAME = 4400;
+/** No `hello` inside the authentication window: nothing was refused, the client may retry. */
+export const CLOSE_HELLO_TIMEOUT = 4408;
 
 export interface SocketTransport {
   readonly remote: string;

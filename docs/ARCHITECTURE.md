@@ -110,7 +110,8 @@ Penguin positions are **not** in `World`; the web derives them from status + see
 - **Server** (`server/`): `http.ts` serves the built SPA with a strict CSP, `/healthz` and
   `/api/healthz`, rejects foreign `Host` headers (403); `ws.ts` accepts `/ws` only with
   `Origin === http://127.0.0.1:<port>` (or no Origin), closes sockets that do not `hello` with the
-  token within 5 s and applies backpressure; `session.ts` runs the `hello → welcome → snapshot |
+  token within 5 s (close code 4408, so a page that was merely slow reconnects; a wrong token is
+  `unauthorized` and final) and applies backpressure; `session.ts` runs the `hello → welcome → snapshot |
 events` handshake and relays commands.
 
 Layering (`.dependency-cruiser.cjs`): `server → core → agents/adapter`; `agents/acp → adapter +

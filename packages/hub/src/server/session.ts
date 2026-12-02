@@ -18,7 +18,7 @@ import { z } from 'zod';
 
 import type { HubPort } from '../core/hub.js';
 import type { Logger } from '../log.js';
-import { CLOSE_UNAUTHORIZED, type SocketTransport } from './ws.js';
+import { CLOSE_HELLO_TIMEOUT, CLOSE_UNAUTHORIZED, type SocketTransport } from './ws.js';
 
 export const AUTH_TIMEOUT_MS = 5000;
 
@@ -61,8 +61,12 @@ export class ClientSession {
     this.defaultCwd = options.defaultCwd;
     this.authTimer = setTimeout(() => {
       this.authTimer = null;
-      if (!this.authenticated)
-        this.fail('unauthorized', 'no hello within the authentication window', true);
+      if (this.authenticated) return;
+      // Not a refusal: a page that was slow to start (a busy machine, a
+      // software renderer) still holds a valid token, so it must be free to
+      // reconnect. `unauthorized` is terminal for the client.
+      this.logger.info({ remote: this.transport.remote }, 'no hello in time, closing client');
+      this.close(CLOSE_HELLO_TIMEOUT, 'hello timeout');
     }, options.authTimeoutMs ?? AUTH_TIMEOUT_MS);
   }
 
